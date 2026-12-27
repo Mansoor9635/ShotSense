@@ -74,4 +74,18 @@ public static class CaptureRecoveryStore
             return null;
         }
     }
+
+    public static void Clear(string? customFolder = null)
+    {
+        try
+        {
+            var (pxPath, metaPath) = GetPaths(customFolder);
+            if (File.Exists(pxPath)) File.Delete(pxPath);
+            if (File.Exists(metaPath)) File.Delete(metaPath);
+        }
+        catch
+        {
+            // Ignore cleanup errors
+        }
+    }
 }

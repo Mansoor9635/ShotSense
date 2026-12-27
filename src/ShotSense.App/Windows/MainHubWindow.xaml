@@ -60,20 +60,62 @@
         <!-- CAPTURE LAUNCHER VIEW (Quiet neutrals, unified Segoe Fluent Icons, single accent) -->
         <ScrollViewer x:Name="CaptureTabView" Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="20,16,20,20">
-                <!-- Recover Last Capture Banner (only shown if a capture exists!) -->
+                <!-- Recover Last Capture Banner (auto-disappears after 5s with live countdown!) -->
                 <Border x:Name="RecoveryBanner" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,8"
                         CornerRadius="10" Background="{DynamicResource Brush.AccentTint}"
                         BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1">
-                    <Grid>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
-                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="RecoveryText" Text="Last capture available to restore"
-                                       FontSize="12" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Button Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="10,2" HorizontalAlignment="Right"
-                                Content="Restore" Click="OnRestoreLastCaptureClick" />
-                    </Grid>
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
+                                           Foreground="{DynamicResource Brush.Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="RecoveryText" Text="Last capture available to restore"
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="RecoveryCountdownText" Text="5s" FontFamily="{StaticResource Font.Mono}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <Button Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="10,2"
+                                        Content="Restore" Click="OnRestoreLastCaptureClick" />
+                                <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="24" Margin="6,0,0,0"
+                                        ToolTip="Dismiss" Click="OnDismissRecoveryBannerClick">
+                                    <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="9" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <ProgressBar x:Name="RecoveryCountdownBar" Height="3" Margin="0,6,0,0" Minimum="0" Maximum="5000" Value="5000"
+                                     Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Undo Delete Banner (auto-disappears after 5s with live countdown; file deleted permanently at 0s) -->
+                <Border x:Name="DeleteUndoBanner" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,8"
+                        CornerRadius="10" Background="{DynamicResource Brush.WarningTint}"
+                        BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
+                                           Foreground="{DynamicResource Brush.Warning}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DeleteUndoText" Text="Deleted file — restore available"
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="DeleteUndoCountdownText" Text="5s" FontFamily="{StaticResource Font.Mono}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.Warning}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <Button Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="10,2"
+                                        Content="Restore" Click="OnRestoreDeletedFileClick" />
+                                <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="24" Margin="6,0,0,0"
+                                        ToolTip="Delete now" Click="OnDismissDeleteUndoClick">
+                                    <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="9" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <ProgressBar x:Name="DeleteUndoCountdownBar" Height="3" Margin="0,6,0,0" Minimum="0" Maximum="5000" Value="5000"
+                                     Foreground="{DynamicResource Brush.Warning}" Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
+                    </StackPanel>
                 </Border>
 
                 <!-- In-App Update Available Banner -->
@@ -256,15 +298,15 @@
         <ScrollViewer x:Name="SettingsTabView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="24,16,24,24" MaxWidth="720" HorizontalAlignment="Left">
 
-                <!-- Appearance, Glass & Motion -->
-                <TextBlock Text="Appearance &amp; Motion" FontSize="11" FontWeight="SemiBold"
+                <!-- Appearance, Custom Colour Palette & Motion -->
+                <TextBlock Text="Appearance, Custom Colour Palette &amp; Motion" FontSize="11" FontWeight="SemiBold"
                            Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,16">
                     <StackPanel>
                         <UniformGrid Columns="3" Margin="0,0,0,12">
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Theme" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Theme mode" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
                                 <ComboBox x:Name="ThemeBox" SelectionChanged="OnAppearancePreviewChanged">
                                     <ComboBoxItem Content="System" />
                                     <ComboBoxItem Content="Light" />
@@ -287,6 +329,28 @@
                                 </ComboBox>
                             </StackPanel>
                         </UniformGrid>
+
+                        <Grid Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="Colour palette preset" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="PalettePresetBox" Width="260" HorizontalAlignment="Left" SelectionChanged="OnPalettePresetChanged" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                <Button Style="{StaticResource GhostButton}" Padding="10,5" FontSize="11"
+                                        Content="Customize preset" Margin="0,0,6,0" Click="OnCopyPresetToCustomClick" />
+                                <Button Style="{StaticResource GhostButton}" Padding="10,5" FontSize="11"
+                                        Content="Reset colours" Click="OnResetPaletteClick" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Visual preset preview chips -->
+                        <WrapPanel x:Name="PaletteSwatchesStrip" Margin="0,0,0,12" />
+
+                        <TextBlock Text="Every colour (click any swatch to open picker, or edit hex directly)"
+                                   FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
+                        <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,0,-12,8" />
+
+                        <TextBlock x:Name="PaletteContrastHint" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
                         <TextBlock x:Name="GlassStatusHint" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
                     </StackPanel>
                 </Border>

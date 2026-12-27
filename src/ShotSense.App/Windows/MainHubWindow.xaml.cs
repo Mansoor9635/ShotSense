@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
@@ -50,8 +51,18 @@ public partial class MainHubWindow : Window
     private readonly Action<string> _pinRecent;
     private readonly Action<string> _copyRecent;
     private readonly Action<string> _deleteRecent;
+    private readonly Action _onRestoreDeletedFile;
+    private readonly Action _onFinalizeDeletedFile;
     private readonly Action _onSettingsSaved;
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Border Swatch, TextBox HexBox)> _colorEditors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DispatcherTimer _recoveryTimer;
+    private readonly DispatcherTimer _deleteUndoTimer;
+    private DateTime? _activeRecoveryStamp;
+    private DateTime? _dismissedRecoveryStamp;
+    private DateTime _recoveryDeadlineUtc;
+    private DateTime _deleteUndoDeadlineUtc;
+    private const double UndoDurationMs = 5000.0;
     private UpdateReleaseInfo? _pendingUpdate;
     private bool _loadingUi;
 
@@ -69,6 +80,8 @@ public partial class MainHubWindow : Window
         Action<string> pinRecent,
         Action<string> copyRecent,
         Action<string> deleteRecent,
+        Action onRestoreDeletedFile,
+        Action onFinalizeDeletedFile,
         Action onSettingsSaved)
     {
         InitializeComponent();
@@ -86,9 +99,19 @@ public partial class MainHubWindow : Window
         _pinRecent = pinRecent;
         _copyRecent = copyRecent;
         _deleteRecent = deleteRecent;
+        _onRestoreDeletedFile = onRestoreDeletedFile;
+        _onFinalizeDeletedFile = onFinalizeDeletedFile;
         _onSettingsSaved = onSettingsSaved;
 
+        _recoveryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _recoveryTimer.Tick += OnRecoveryCountdownTick;
+
+        _deleteUndoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _deleteUndoTimer.Tick += OnDeleteUndoCountdownTick;
+
         BuildHotkeyInputs();
+        BuildPaletteSwatchesStrip();
+        BuildCustomColorEditors();
         LoadSettingsUi();
         HighlightActiveTab(isCapture: true);
         UpdateHeaderSubtitle();
@@ -98,10 +121,16 @@ public partial class MainHubWindow : Window
             SpringAnimator.Shared.AttachHoverSpring(tile, 1.022);
 
         Loaded += (_, _) => WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
+        Closed += (_, _) =>
+        {
+            _recoveryTimer.Stop();
+            _deleteUndoTimer.Stop();
+        };
         ThemeService.ThemeChanged += () => Dispatcher.BeginInvoke(() =>
         {
             WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
             UpdateHeaderSubtitle();
+            RefreshCustomColorEditorValues();
         });
     }
 
@@ -111,11 +140,102 @@ public partial class MainHubWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            bool has = CaptureRecoveryStore.HasRecoverableCapture;
-            RecoveryBanner.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
-            if (has && CaptureRecoveryStore.TryLoadLast() is { } rec)
+            if (CaptureRecoveryStore.TryLoadLast() is not { } rec)
+            {
+                _recoveryTimer.Stop();
+                RecoveryBanner.Visibility = Visibility.Collapsed;
+                _activeRecoveryStamp = null;
+                return;
+            }
+
+            if (_dismissedRecoveryStamp == rec.Meta.CapturedAtUtc)
+                return;
+
+            // Only restart the 5-second countdown if this is a newer capture snapshot
+            if (_activeRecoveryStamp != rec.Meta.CapturedAtUtc)
+            {
+                _activeRecoveryStamp = rec.Meta.CapturedAtUtc;
                 RecoveryText.Text = $"Recover last capture ({rec.Meta.Label} · {rec.Meta.CapturedAtUtc.ToLocalTime():HH:mm})";
+                _recoveryDeadlineUtc = DateTime.UtcNow.AddMilliseconds(UndoDurationMs);
+                RecoveryCountdownBar.Maximum = UndoDurationMs;
+                RecoveryCountdownBar.Value = UndoDurationMs;
+                RecoveryCountdownText.Text = "5s";
+                RecoveryBanner.Visibility = Visibility.Visible;
+                _recoveryTimer.Start();
+            }
         });
+    }
+
+    private void OnRecoveryCountdownTick(object? sender, EventArgs e)
+    {
+        double remaining = (_recoveryDeadlineUtc - DateTime.UtcNow).TotalMilliseconds;
+        if (remaining <= 0)
+        {
+            DismissRecoveryBanner();
+            return;
+        }
+        RecoveryCountdownBar.Value = remaining;
+        RecoveryCountdownText.Text = $"{Math.Ceiling(remaining / 1000.0):0}s";
+    }
+
+    private void DismissRecoveryBanner()
+    {
+        _recoveryTimer.Stop();
+        _dismissedRecoveryStamp = _activeRecoveryStamp;
+        RecoveryBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDismissRecoveryBannerClick(object sender, RoutedEventArgs e) => DismissRecoveryBanner();
+
+    public void ShowDeleteUndoBanner(string fileName)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            DeleteUndoText.Text = $"Deleted {fileName}";
+            _deleteUndoDeadlineUtc = DateTime.UtcNow.AddMilliseconds(UndoDurationMs);
+            DeleteUndoCountdownBar.Maximum = UndoDurationMs;
+            DeleteUndoCountdownBar.Value = UndoDurationMs;
+            DeleteUndoCountdownText.Text = "5s";
+            DeleteUndoBanner.Visibility = Visibility.Visible;
+            _deleteUndoTimer.Start();
+        });
+    }
+
+    public void HideDeleteUndoBanner()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _deleteUndoTimer.Stop();
+            DeleteUndoBanner.Visibility = Visibility.Collapsed;
+        });
+    }
+
+    private void OnDeleteUndoCountdownTick(object? sender, EventArgs e)
+    {
+        double remaining = (_deleteUndoDeadlineUtc - DateTime.UtcNow).TotalMilliseconds;
+        if (remaining <= 0)
+        {
+            _deleteUndoTimer.Stop();
+            DeleteUndoBanner.Visibility = Visibility.Collapsed;
+            _onFinalizeDeletedFile();
+            return;
+        }
+        DeleteUndoCountdownBar.Value = remaining;
+        DeleteUndoCountdownText.Text = $"{Math.Ceiling(remaining / 1000.0):0}s";
+    }
+
+    private void OnRestoreDeletedFileClick(object sender, RoutedEventArgs e)
+    {
+        _deleteUndoTimer.Stop();
+        DeleteUndoBanner.Visibility = Visibility.Collapsed;
+        _onRestoreDeletedFile();
+    }
+
+    private void OnDismissDeleteUndoClick(object sender, RoutedEventArgs e)
+    {
+        _deleteUndoTimer.Stop();
+        DeleteUndoBanner.Visibility = Visibility.Collapsed;
+        _onFinalizeDeletedFile();
     }
 
     private void UpdateHeaderSubtitle()
@@ -323,6 +443,13 @@ public partial class MainHubWindow : Window
             SelectComboText(DelayBox, _settings.CaptureDelaySeconds.ToString());
             SelectComboText(CountdownBox, _settings.RecordingCountdownSeconds.ToString());
 
+            PalettePresetBox.Items.Clear();
+            foreach (var preset in ColorPalettePresets.BuiltIn)
+                PalettePresetBox.Items.Add(new ComboBoxItem { Content = preset.DisplayName, Tag = preset.Id });
+            PalettePresetBox.Items.Add(new ComboBoxItem { Content = "Custom (your own colours)", Tag = ColorPalettePresets.CustomPresetId });
+            SelectComboTag(PalettePresetBox, _settings.ColorPalettePreset);
+            RefreshCustomColorEditorValues();
+
             PopulateQualityCombo(ImageQualityBox, QualityProfiles.Image.Select(p => (p.Id, p.DisplayName)), _settings.ImageQualityPreset);
             PopulateQualityCombo(CaptureQualityBox, QualityProfiles.Capture.Select(p => (p.Id, p.DisplayName)), _settings.CaptureSourcePreset);
             PopulateQualityCombo(Mp4QualityBox, QualityProfiles.Mp4.Select(p => (p.Id, p.DisplayName)), _settings.Mp4QualityPreset);
@@ -389,6 +516,245 @@ public partial class MainHubWindow : Window
         box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
     }
 
+    private void BuildPaletteSwatchesStrip()
+    {
+        PaletteSwatchesStrip.Children.Clear();
+        foreach (var preset in ColorPalettePresets.BuiltIn)
+        {
+            var swatchBtn = new Button
+            {
+                Margin = new Thickness(0, 0, 8, 6),
+                Padding = new Thickness(8, 5, 10, 5),
+                Style = (Style)FindResource("GhostButton"),
+                Tag = preset.Id,
+                ToolTip = $"Preview {preset.DisplayName}"
+            };
+
+            var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(MakePreviewDot(preset.Dark.Window, 10));
+            sp.Children.Add(MakePreviewDot(preset.Dark.Surface, 10));
+            sp.Children.Add(MakePreviewDot(preset.Dark.Accent, 12));
+            sp.Children.Add(new TextBlock
+            {
+                Text = preset.DisplayName.Replace(" (Default)", ""),
+                FontSize = 11,
+                Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            swatchBtn.Content = sp;
+            swatchBtn.Click += (_, _) =>
+            {
+                _settings.ColorPalettePreset = preset.Id;
+                _loadingUi = true;
+                SelectComboTag(PalettePresetBox, preset.Id);
+                _loadingUi = false;
+                ThemeService.Apply(_settings);
+                RefreshCustomColorEditorValues();
+            };
+            PaletteSwatchesStrip.Children.Add(swatchBtn);
+        }
+    }
+
+    private static Border MakePreviewDot(string hex, double size) => new()
+    {
+        Width = size,
+        Height = size,
+        CornerRadius = new CornerRadius(size / 2),
+        Margin = new Thickness(0, 0, 3, 0),
+        BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(90, 255, 255, 255)),
+        BorderThickness = new Thickness(0.8),
+        Background = new SolidColorBrush(FrameBitmapBridge.ParseHexColor(hex, Colors.Teal))
+    };
+
+    private void BuildCustomColorEditors()
+    {
+        CustomColorsGrid.Children.Clear();
+        _colorEditors.Clear();
+
+        var roles = ColorPalettePresets.EditableRoles.ToList();
+        roles.Add(("Annotation", "Annotation default"));
+
+        foreach (var (role, label) in roles)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 12, 8) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 11.5,
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var swatch = new Border
+            {
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(7),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = $"Click to pick {label}"
+            };
+            swatch.MouseLeftButtonDown += (_, _) => OpenColorRolePicker(role, label);
+            Grid.SetColumn(swatch, 1);
+            row.Children.Add(swatch);
+
+            var hexBox = new TextBox
+            {
+                Style = (Style)FindResource("StudioTextBox"),
+                FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+                FontSize = 11,
+                Padding = new Thickness(6, 4, 6, 4),
+                TextAlignment = TextAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Tag = role,
+                ToolTip = $"Enter hex colour (e.g. #14B8A6) for {label}"
+            };
+            hexBox.TextChanged += OnCustomColorHexChanged;
+            Grid.SetColumn(hexBox, 2);
+            row.Children.Add(hexBox);
+
+            _colorEditors[role] = (swatch, hexBox);
+            CustomColorsGrid.Children.Add(row);
+        }
+    }
+
+    private void RefreshCustomColorEditorValues()
+    {
+        if (_colorEditors.Count == 0) return;
+        bool prevLoading = _loadingUi;
+        _loadingUi = true;
+        try
+        {
+            var effective = _settings.GetActiveColorPalette(ThemeService.IsDarkActive);
+            foreach (var (role, (swatch, hexBox)) in _colorEditors)
+            {
+                string hex = role == "Annotation" ? _settings.DefaultAnnotationColor : effective.GetValue(role);
+                swatch.Background = new SolidColorBrush(FrameBitmapBridge.ParseHexColor(hex, Colors.Teal));
+                if (!hexBox.IsKeyboardFocused && !string.Equals(hexBox.Text, hex, StringComparison.OrdinalIgnoreCase))
+                    hexBox.Text = hex;
+            }
+
+            double textContrast = ColorPalettePresets.ContrastRatio(effective.TextPrimary, effective.Window);
+            string accText = ColorPalettePresets.PickReadableTextOn(effective.Accent);
+            double accContrast = ColorPalettePresets.ContrastRatio(accText, effective.Accent);
+            PaletteContrastHint.Text = $"Readability check · Text/Window {textContrast:F1}:1 · Button text/Accent {accContrast:F1}:1" +
+                                       (textContrast < 4.5 ? " (low text contrast — consider adjusting)" : " (WCAG AA+ clear)");
+        }
+        finally
+        {
+            _loadingUi = prevLoading;
+        }
+    }
+
+    private void OpenColorRolePicker(string role, string label)
+    {
+        var effective = _settings.GetActiveColorPalette(ThemeService.IsDarkActive);
+        string originalHex = role == "Annotation" ? _settings.DefaultAnnotationColor : effective.GetValue(role);
+        string compareHex = role is "TextPrimary" or "TextSecondary" or "TextMuted" or "Accent" ? effective.Window : effective.TextPrimary;
+
+        // Switching any colour automatically switches palette mode to Custom while keeping all other colours!
+        void ApplyRoleHex(string hex)
+        {
+            if (role == "Annotation")
+            {
+                _settings.DefaultAnnotationColor = hex;
+            }
+            else
+            {
+                if (!string.Equals(_settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _settings.CustomPalette = effective.Clone();
+                    _settings.ColorPalettePreset = ColorPalettePresets.CustomPresetId;
+                    _loadingUi = true;
+                    SelectComboTag(PalettePresetBox, ColorPalettePresets.CustomPresetId);
+                    _loadingUi = false;
+                }
+                _settings.CustomPalette.SetValue(role, hex);
+                ThemeService.Apply(_settings);
+            }
+            RefreshCustomColorEditorValues();
+        }
+
+        var dlg = new ColorPalettePickerDialog(label, originalHex, compareHex, ApplyRoleHex) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            ApplyRoleHex(dlg.SelectedHex);
+            SettingsSavedLabel.Text = "Custom colour applied — click Save preferences to keep.";
+        }
+    }
+
+    private void OnCustomColorHexChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingUi || sender is not TextBox box || box.Tag is not string role) return;
+        string txt = box.Text.Trim();
+        if ((txt.Length != 6 && txt.Length != 7) || !ColorPalettePresets.TryParseRgb(txt, out byte r, out byte g, out byte b))
+            return;
+
+        string hex = $"#{r:X2}{g:X2}{b:X2}";
+        if (role == "Annotation")
+        {
+            _settings.DefaultAnnotationColor = hex;
+            if (_colorEditors.TryGetValue(role, out var pair))
+                pair.Swatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+            return;
+        }
+
+        if (!string.Equals(_settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.CustomPalette = _settings.GetActiveColorPalette(ThemeService.IsDarkActive).Clone();
+            _settings.ColorPalettePreset = ColorPalettePresets.CustomPresetId;
+            _loadingUi = true;
+            SelectComboTag(PalettePresetBox, ColorPalettePresets.CustomPresetId);
+            _loadingUi = false;
+        }
+        _settings.CustomPalette.SetValue(role, hex);
+        ThemeService.Apply(_settings);
+        RefreshCustomColorEditorValues();
+    }
+
+    private void OnPalettePresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        if ((PalettePresetBox.SelectedItem as ComboBoxItem)?.Tag is string id)
+        {
+            _settings.ColorPalettePreset = id;
+            ThemeService.Apply(_settings);
+            RefreshCustomColorEditorValues();
+        }
+    }
+
+    private void OnCopyPresetToCustomClick(object sender, RoutedEventArgs e)
+    {
+        _settings.CustomPalette = _settings.GetActiveColorPalette(ThemeService.IsDarkActive).Clone();
+        _settings.ColorPalettePreset = ColorPalettePresets.CustomPresetId;
+        _loadingUi = true;
+        SelectComboTag(PalettePresetBox, ColorPalettePresets.CustomPresetId);
+        _loadingUi = false;
+        ThemeService.Apply(_settings);
+        RefreshCustomColorEditorValues();
+        SettingsSavedLabel.Text = "Copied into Custom — tweak any colour above.";
+    }
+
+    private void OnResetPaletteClick(object sender, RoutedEventArgs e)
+    {
+        var def = ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId);
+        _settings.ColorPalettePreset = def.Id;
+        _settings.CustomPalette = (ThemeService.IsDarkActive ? def.Dark : def.Light).Clone();
+        _settings.DefaultAnnotationColor = def.Dark.Accent;
+        _loadingUi = true;
+        SelectComboTag(PalettePresetBox, def.Id);
+        _loadingUi = false;
+        ThemeService.Apply(_settings);
+        RefreshCustomColorEditorValues();
+        SettingsSavedLabel.Text = "Reset to Midnight Teal default.";
+    }
+
     private void OnAppearancePreviewChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingUi) return;
@@ -396,6 +762,7 @@ public partial class MainHubWindow : Window
         {
             _settings.ThemeMode = mode;
             ThemeService.Apply(_settings);
+            RefreshCustomColorEditorValues();
         }
     }
 
@@ -426,7 +793,11 @@ public partial class MainHubWindow : Window
     private void OnOcrClick(object sender, RoutedEventArgs e) => _triggerCapture(CaptureMode.Ocr);
     private void OnRulerClick(object sender, RoutedEventArgs e) => _triggerRuler();
     private void OnPickerClick(object sender, RoutedEventArgs e) => _triggerPicker();
-    private void OnRestoreLastCaptureClick(object sender, RoutedEventArgs e) => _restoreLastCapture();
+    private void OnRestoreLastCaptureClick(object sender, RoutedEventArgs e)
+    {
+        DismissRecoveryBanner();
+        _restoreLastCapture();
+    }
 
     private void OnOpenFolderClick(object sender, RoutedEventArgs e)
     {
@@ -459,6 +830,7 @@ public partial class MainHubWindow : Window
             _settings.SaveFolder = SaveFolderBox.Text.Trim();
 
         _settings.ThemeMode = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
+        _settings.ColorPalettePreset = (PalettePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? ColorPalettePresets.DefaultPresetId;
         _settings.GlassMode = (GlassModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.MotionMode = (MotionModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.PreferredOcrLanguage = (OcrLangBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";

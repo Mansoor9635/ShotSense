@@ -30,8 +30,10 @@ public sealed class AppSettings
     public string UpdateRepo { get; set; } = "Mansoor9635/ShotSense";
     public bool CheckUpdatesOnStartup { get; set; } = true;
 
-    // Appearance & Motion
+    // Appearance, Motion & Custom Colour Palette
     public string ThemeMode { get; set; } = "System"; // System | Light | Dark
+    public string ColorPalettePreset { get; set; } = ColorPalettePresets.DefaultPresetId; // Built-in id or "Custom"
+    public CustomColorPalette CustomPalette { get; set; } = ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
     public string GlassMode { get; set; } = "Auto";   // Auto | Glass | Solid
     public string MotionMode { get; set; } = "Auto";  // Auto | Reduced
 
@@ -49,10 +51,10 @@ public sealed class AppSettings
     // Redaction, Annotation & OCR defaults
     public string DefaultBlurMode { get; set; } = "Blackout"; // Blackout (recommended) | Gaussian | Pixelate
     public int DefaultBlurRadius { get; set; } = 16;
-    public string DefaultAnnotationColor { get; set; } = "#4CA3FF";
+    public string DefaultAnnotationColor { get; set; } = "#14B8A6";
     public string PreferredOcrLanguage { get; set; } = "";
 
-    public List<string> RecentColors { get; set; } = ["#0067C0", "#4CA3FF", "#E5484D", "#2BA84A", "#C88200", "#111827"];
+    public List<string> RecentColors { get; set; } = ["#0F766E", "#14B8A6", "#F43F5E", "#22C55E", "#F59E0B", "#0F172A"];
 
     public Dictionary<string, string> Hotkeys { get; set; } = CreateDefaultHotkeys();
 
@@ -171,7 +173,16 @@ public sealed class AppSettings
         OcrQualityPreset = QualityProfiles.GetOcr(OcrQualityPreset).Id;
         ThumbnailQualityPreset = QualityProfiles.GetThumbnail(ThumbnailQualityPreset).Id;
         DefaultBlurMode = QualityProfiles.GetRedaction(DefaultBlurMode).Mode;
+
+        CustomPalette ??= ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
+        CustomPalette.NormalizeAll(ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark);
+        if (!string.Equals(ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+            ColorPalettePreset = ColorPalettePresets.GetPreset(ColorPalettePreset).Id;
+        DefaultAnnotationColor = ColorPalettePresets.NormalizeHex(DefaultAnnotationColor, "#14B8A6");
     }
+
+    public CustomColorPalette GetActiveColorPalette(bool isDark) =>
+        ColorPalettePresets.GetEffectivePalette(ColorPalettePreset, isDark, CustomPalette);
 
     public void SetAllQualityToMax()
     {

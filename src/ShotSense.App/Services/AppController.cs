@@ -42,11 +42,14 @@ public sealed class AppController : IDisposable
     private readonly ToastService _toasts;
     private readonly List<PinnedWindow> _pins = [];
     private readonly List<RecentCaptureEntry> _recent = [];
+    private PendingDeletedFile? _pendingDelete;
     private DxgiScreenCapturer? _backendProbe;
     private MainHubWindow? _hub;
     private NotifyIcon? _trayIcon;
     private HwndSource? _hotkeyHost;
     private bool _captureInProgress;
+
+    private sealed record PendingDeletedFile(string OriginalPath, string StagedPath, RecentCaptureEntry Entry);
 
     public AppController()
     {
@@ -76,6 +79,8 @@ public sealed class AppController : IDisposable
             PinRecentFile,
             CopyRecentFile,
             DeleteRecentFile,
+            RestorePendingDeletedFile,
+            FinalizePendingDeletedFile,
             () =>
             {
                 _settings.Save();
@@ -738,10 +743,92 @@ public sealed class AppController : IDisposable
 
     private void DeleteRecentFile(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        // Permanently purge any previously pending staged delete before replacing it
+        FinalizePendingDeletedFile();
+
+        var entry = _recent.FirstOrDefault(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            ?? new RecentCaptureEntry(path, Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), DateTime.Now, null);
+
+        string stagedPath = path;
+        try
+        {
+            if (File.Exists(path))
+            {
+                string trashDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ShotSense",
+                    "Trash");
+                Directory.CreateDirectory(trashDir);
+                stagedPath = Path.Combine(trashDir, $"{Guid.NewGuid():N}_{Path.GetFileName(path)}");
+                try
+                {
+                    File.Move(path, stagedPath, overwrite: true);
+                }
+                catch
+                {
+                    // Cross-volume fallback: stage beside original file
+                    stagedPath = Path.Combine(Path.GetDirectoryName(path)!, $".shotsense-del-{Guid.NewGuid():N}");
+                    File.Move(path, stagedPath, overwrite: true);
+                }
+            }
+        }
+        catch { }
+
+        _pendingDelete = new PendingDeletedFile(path, stagedPath, entry);
         _recent.RemoveAll(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase));
         _hub?.RefreshRecentStrip(_recent);
-        _toasts.Show("Deleted capture", Path.GetFileName(path), ToastKind.Info, durationMs: 2200);
+
+        string fileName = Path.GetFileName(path);
+        _hub?.ShowDeleteUndoBanner(fileName);
+        _toasts.Show(
+            $"Deleted {fileName}",
+            "Restore available for 5s.",
+            ToastKind.Warning,
+            actionLabel: "Restore",
+            onAction: () =>
+            {
+                _hub?.HideDeleteUndoBanner();
+                RestorePendingDeletedFile();
+            },
+            durationMs: 5000);
+    }
+
+    private void RestorePendingDeletedFile()
+    {
+        var pending = _pendingDelete;
+        if (pending is null) return;
+        _pendingDelete = null;
+
+        try
+        {
+            if (File.Exists(pending.StagedPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(pending.OriginalPath)!);
+                File.Move(pending.StagedPath, pending.OriginalPath, overwrite: true);
+            }
+            _recent.RemoveAll(r => string.Equals(r.FilePath, pending.OriginalPath, StringComparison.OrdinalIgnoreCase));
+            _recent.Insert(0, pending.Entry);
+            _hub?.RefreshRecentStrip(_recent);
+            _hub?.SetStatus($"Restored {Path.GetFileName(pending.OriginalPath)}");
+            _toasts.Show("File restored", Path.GetFileName(pending.OriginalPath), ToastKind.Success, durationMs: 2400);
+        }
+        catch (Exception ex)
+        {
+            _toasts.Show("Could not restore file", ex.Message, ToastKind.Warning, durationMs: 3600);
+        }
+    }
+
+    private void FinalizePendingDeletedFile()
+    {
+        var pending = _pendingDelete;
+        if (pending is null) return;
+        _pendingDelete = null;
+        try
+        {
+            if (File.Exists(pending.StagedPath))
+                File.Delete(pending.StagedPath);
+        }
+        catch { }
     }
 
     private static BitmapSource? LoadBitmapUnlocked(string path)
@@ -799,6 +886,7 @@ public sealed class AppController : IDisposable
             _hotkeyHost.Dispose();
         }
         CloseAllPins();
+        FinalizePendingDeletedFile();
         _toasts.Dispose();
         if (_trayIcon is not null)
         {

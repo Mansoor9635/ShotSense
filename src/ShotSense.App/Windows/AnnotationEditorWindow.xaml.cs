@@ -16,7 +16,13 @@ namespace ShotSense.App.Windows;
 
 public partial class AnnotationEditorWindow : Window
 {
-    private static readonly string[] CalmSwatches = ["#4CA3FF", "#E5484D", "#30A46C", "#E59D1C", "#FFFFFF", "#111827"];
+    private string[] GetSwatches()
+    {
+        string accent = ThemeService.ActivePalette.Accent;
+        string defStroke = _settings.DefaultAnnotationColor;
+        var list = new List<string> { accent, defStroke, "#F43F5E", "#22C55E", "#F59E0B", "#FFFFFF", "#0F172A" };
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).Take(7).ToArray();
+    }
 
     private readonly AppSettings _settings;
     private readonly Action<BitmapSource, string> _onPinRequested;
@@ -48,7 +54,7 @@ public partial class AnnotationEditorWindow : Window
 
         EditorCanvas.SetBaseFrame(frame, clearHistory: true);
         EditorCanvas.AttachInlineTextHost(CanvasHost);
-        EditorCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(settings.DefaultAnnotationColor, System.Windows.Media.Color.FromRgb(76, 163, 255));
+        EditorCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(settings.DefaultAnnotationColor, System.Windows.Media.Color.FromRgb(20, 184, 166));
         EditorCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 42);
         _activeRedactTool = settings.DefaultBlurMode.ToUpperInvariant() switch
         {
@@ -333,7 +339,7 @@ public partial class AnnotationEditorWindow : Window
     private void AddColorSwatches()
     {
         var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-        foreach (string hex in CalmSwatches)
+        foreach (string hex in GetSwatches())
         {
             var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
             bool active = col == EditorCanvas.StrokeColor;

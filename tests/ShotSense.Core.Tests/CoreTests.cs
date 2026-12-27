@@ -732,6 +732,80 @@ public class OcrAndSettingsTests
         }
     }
 
+    [Fact]
+    public void ColorPalettePresets_AllBuiltInAreValidAndHighContrast()
+    {
+        Assert.Equal("MidnightTeal", ColorPalettePresets.DefaultPresetId);
+        Assert.Equal("#14B8A6", ColorPalettePresets.GetPreset("MidnightTeal").Dark.Accent);
+        Assert.Equal("#0F766E", ColorPalettePresets.GetPreset("MidnightTeal").Light.Accent);
+
+        foreach (var preset in ColorPalettePresets.BuiltIn)
+        {
+            foreach (var palette in new[] { preset.Dark, preset.Light })
+            {
+                foreach (var (role, _) in ColorPalettePresets.EditableRoles)
+                {
+                    string hex = palette.GetValue(role);
+                    Assert.True(ColorPalettePresets.TryParseRgb(hex, out _, out _, out _), $"{preset.Id}.{role} invalid hex: {hex}");
+                }
+                double textRatio = ColorPalettePresets.ContrastRatio(palette.TextPrimary, palette.Window);
+                Assert.True(textRatio >= 7.0, $"{preset.Id} text/window contrast too low: {textRatio:F2}");
+
+                string onAccent = ColorPalettePresets.PickReadableTextOn(palette.Accent);
+                double accRatio = ColorPalettePresets.ContrastRatio(onAccent, palette.Accent);
+                Assert.True(accRatio >= 4.5, $"{preset.Id} textOnAccent contrast too low: {accRatio:F2}");
+            }
+        }
+    }
+
+    [Fact]
+    public void CustomColorPalette_RoundTripsViaAppSettingsAndNormalizesInvalidHex()
+    {
+        string tempJson = Path.Combine(Path.GetTempPath(), $"shotsense_palette_{Guid.NewGuid():N}.json");
+        try
+        {
+            var s = new AppSettings
+            {
+                ColorPalettePreset = ColorPalettePresets.CustomPresetId,
+                DefaultAnnotationColor = "#abcdef"
+            };
+            s.CustomPalette.Accent = "#ff6b00";
+            s.CustomPalette.Window = "#101218";
+            s.CustomPalette.Surface = "not-a-color"; // must normalize cleanly
+            s.NormalizeQualitySettings();
+            s.Save(tempJson);
+
+            var r = AppSettings.Load(tempJson);
+            Assert.Equal("Custom", r.ColorPalettePreset);
+            Assert.Equal("#FF6B00", r.CustomPalette.Accent);
+            Assert.Equal("#101218", r.CustomPalette.Window);
+            Assert.True(ColorPalettePresets.TryParseRgb(r.CustomPalette.Surface, out _, out _, out _));
+            Assert.Equal("#ABCDEF", r.DefaultAnnotationColor);
+        }
+        finally
+        {
+            if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
+    }
+
+    [Fact]
+    public void CaptureRecoveryStore_ClearRemovesBackup()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"shotsense_clear_{Guid.NewGuid():N}");
+        try
+        {
+            var fr = new CaptureFrame(16, 16);
+            CaptureRecoveryStore.SaveSync(fr, "ToClear", tempDir);
+            Assert.True(CaptureRecoveryStore.HasRecoverableCaptureIn(tempDir));
+            CaptureRecoveryStore.Clear(tempDir);
+            Assert.False(CaptureRecoveryStore.HasRecoverableCaptureIn(tempDir));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static CaptureFrame RenderTextWithGdi(string text, int width, int height)
     {
         nint screenDc = Win32Native.GetDC(0);

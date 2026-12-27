@@ -43,7 +43,7 @@
                             BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Margin="0,0,8,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="HexText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
-                                   FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="#0067C0" />
+                                   FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="#0F766E" />
                         <TextBlock x:Name="RgbText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
                                    FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" Text="rgb(0, 103, 192)" />
                     </StackPanel>

@@ -32,7 +32,13 @@ public sealed record CaptureOverlayResult(
 
 public partial class CaptureOverlayWindow : Window
 {
-    private static readonly string[] CalmSwatches = ["#4CA3FF", "#E5484D", "#30A46C", "#E59D1C", "#FFFFFF", "#111827"];
+    private string[] GetSwatches()
+    {
+        string accent = ThemeService.ActivePalette.Accent;
+        string defStroke = _settings.DefaultAnnotationColor;
+        var list = new List<string> { accent, defStroke, "#F43F5E", "#22C55E", "#F59E0B", "#FFFFFF", "#0F172A" };
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).Take(7).ToArray();
+    }
 
     private readonly CaptureFrame _virtualFrame;
     private readonly BitmapSource _virtualBitmap;
@@ -90,7 +96,7 @@ public partial class CaptureOverlayWindow : Window
         InlineCanvas.AttachInlineTextHost(InlineCanvasHost);
         InlineCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(
             settings.DefaultAnnotationColor,
-            System.Windows.Media.Color.FromRgb(76, 163, 255));
+            System.Windows.Media.Color.FromRgb(20, 184, 166));
         InlineCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 36);
         _activeRedactTool = settings.DefaultBlurMode.ToUpperInvariant() switch
         {
@@ -612,7 +618,7 @@ public partial class CaptureOverlayWindow : Window
 
     private void AddColorDots()
     {
-        foreach (string hex in CalmSwatches)
+        foreach (string hex in GetSwatches())
         {
             var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
             bool active = col == InlineCanvas.StrokeColor;

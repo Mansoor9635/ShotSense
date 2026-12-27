@@ -1,19 +1,22 @@
+using System.Windows;
+using System.Windows.Media;
 using Microsoft.Win32;
 using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Services;
 
 /// <summary>
-/// Live theme switcher supporting System, Light, Dark, and automatic High-Contrast override.
-/// Swaps only the active color-token dictionary so every window updates instantly without restart.
+/// Live theme switcher supporting System, Light, Dark, automatic High-Contrast override,
+/// built-in flagship colour palettes, AND 100% custom user-defined colour palettes.
+/// Rebuilds the active theme dictionary atomically so every window updates instantly without restart.
 /// </summary>
 public static class ThemeService
 {
-    private static readonly Uri DarkUri = new("Theme/Theme.Dark.xaml", UriKind.Relative);
-    private static readonly Uri LightUri = new("Theme/Theme.Light.xaml", UriKind.Relative);
     private static readonly Uri HighContrastUri = new("Theme/Theme.HighContrast.xaml", UriKind.Relative);
 
     public static bool IsDarkActive { get; private set; } = true;
+    public static CustomColorPalette ActivePalette { get; private set; } =
+        ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
     public static event Action? ThemeChanged;
 
     public static bool SystemPrefersDark
@@ -36,42 +39,45 @@ public static class ThemeService
         var app = System.Windows.Application.Current;
         if (app is null) return;
 
-        Uri target;
-        if (System.Windows.SystemParameters.HighContrast)
+        ResourceDictionary loaded;
+        if (SystemParameters.HighContrast)
         {
-            target = HighContrastUri;
             IsDarkActive = true;
-        }
-        else if (string.Equals(settings.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase))
-        {
-            target = LightUri;
-            IsDarkActive = false;
-        }
-        else if (string.Equals(settings.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase))
-        {
-            target = DarkUri;
-            IsDarkActive = true;
+            loaded = new ResourceDictionary { Source = HighContrastUri };
+            ActivePalette = ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
         }
         else
         {
-            IsDarkActive = SystemPrefersDark;
-            target = IsDarkActive ? DarkUri : LightUri;
+            if (string.Equals(settings.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase))
+                IsDarkActive = false;
+            else if (string.Equals(settings.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase))
+                IsDarkActive = true;
+            else
+                IsDarkActive = SystemPrefersDark;
+
+            var palette = settings.GetActiveColorPalette(IsDarkActive);
+            // If user picked a custom dark or light window background, sync IsDarkActive accurately for DWM chrome!
+            if (string.Equals(settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+                IsDarkActive = ColorPalettePresets.IsDarkColor(palette.Window);
+
+            ActivePalette = palette;
+            loaded = BuildThemeDictionary(palette, IsDarkActive);
         }
 
         var dicts = app.Resources.MergedDictionaries;
-        // Find existing theme dict and replace it atomically (keeping Base, Icons, Controls intact!)
         int existingIndex = -1;
         for (int i = 0; i < dicts.Count; i++)
         {
-            string? src = dicts[i].Source?.OriginalString;
-            if (src is not null && src.Contains("Theme.", StringComparison.OrdinalIgnoreCase))
+            var dict = dicts[i];
+            string? src = dict.Source?.OriginalString;
+            if ((src is not null && src.Contains("Theme.", StringComparison.OrdinalIgnoreCase)) ||
+                dict.Contains("__ShotSenseDynamicTheme"))
             {
                 existingIndex = i;
                 break;
             }
         }
 
-        var loaded = new System.Windows.ResourceDictionary { Source = target };
         if (existingIndex >= 0)
             dicts[existingIndex] = loaded;
         else
@@ -80,4 +86,142 @@ public static class ThemeService
         MotionPolicy.SyncFromSettings(settings);
         ThemeChanged?.Invoke();
     }
+
+    private static ResourceDictionary BuildThemeDictionary(CustomColorPalette p, bool isDark)
+    {
+        var d = new ResourceDictionary();
+        d["__ShotSenseDynamicTheme"] = true;
+
+        string surfaceHover = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.08 : 0.06);
+        string surfacePressed = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.14 : 0.11);
+        string elevated = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.04 : 0.0);
+        string borderStrong = ColorPalettePresets.BlendHex(p.Border, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.18 : 0.18);
+        string accentHover = ColorPalettePresets.BlendHex(p.Accent, isDark ? "#FFFFFF" : "#000000", 0.14);
+        string accentPressed = ColorPalettePresets.BlendHex(p.Accent, "#000000", isDark ? 0.18 : 0.22);
+        string textOnAccent = ColorPalettePresets.PickReadableTextOn(p.Accent);
+
+        var canvas = Parse(p.Canvas);
+        var window = Parse(p.Window);
+        var windowMica = WithAlpha(window, isDark ? (byte)0xCC : (byte)0xD6);
+        var surface = Parse(p.Surface);
+        var hover = Parse(surfaceHover);
+        var pressed = Parse(surfacePressed);
+        var elev = Parse(elevated);
+        var inputBg = Parse(p.InputBg);
+        var border = Parse(p.Border);
+        var bSubtle = isDark ? System.Windows.Media.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x1A, 0x0F, 0x17, 0x2A);
+        var bStrong = Parse(borderStrong);
+        var glassTint = WithAlpha(Parse(ColorPalettePresets.BlendHex(p.Surface, p.Window, 0.35)), isDark ? (byte)0xBA : (byte)0xC4);
+        var glassSolid = WithAlpha(elev, isDark ? (byte)0xF2 : (byte)0xF7);
+        var glassEdgeTop = isDark ? System.Windows.Media.Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);
+        var glassEdgeBottom = isDark ? System.Windows.Media.Color.FromArgb(0x66, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x1F, 0x0F, 0x17, 0x2A);
+        var sheenTop = isDark ? System.Windows.Media.Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF);
+        var sheenMid = isDark ? System.Windows.Media.Color.FromArgb(0x05, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF);
+        var scrim = isDark ? System.Windows.Media.Color.FromArgb(0x59, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x38, 0x0F, 0x17, 0x2A);
+        var shadow = isDark ? Colors.Black : System.Windows.Media.Color.FromRgb(0x0F, 0x17, 0x2A);
+
+        var textPri = Parse(p.TextPrimary);
+        var textSec = Parse(p.TextSecondary);
+        var textMut = Parse(p.TextMuted);
+        var textOnAcc = Parse(textOnAccent);
+
+        var accent = Parse(p.Accent);
+        var accHov = Parse(accentHover);
+        var accPrs = Parse(accentPressed);
+        var accTint = WithAlpha(accent, isDark ? (byte)0x29 : (byte)0x1F);
+
+        var danger = Parse(p.Danger);
+        var dangerTint = WithAlpha(danger, isDark ? (byte)0x29 : (byte)0x1C);
+        var success = Parse(p.Success);
+        var successTint = WithAlpha(success, isDark ? (byte)0x29 : (byte)0x1C);
+        var warning = Parse(p.Warning);
+        var warningTint = WithAlpha(warning, isDark ? (byte)0x29 : (byte)0x1C);
+        var popupBg = WithAlpha(surface, isDark ? (byte)0xF4 : (byte)0xF7);
+
+        void Set(string key, System.Windows.Media.Color c)
+        {
+            d[$"Color.{key}"] = c;
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            d[$"Brush.{key}"] = b;
+        }
+
+        Set("Canvas", canvas);
+        Set("Window", window);
+        Set("WindowMica", windowMica);
+        Set("Surface", surface);
+        Set("SurfaceHover", hover);
+        Set("SurfacePressed", pressed);
+        Set("Elevated", elev);
+        Set("GlassTint", glassTint);
+        Set("GlassTintSolid", glassSolid);
+        Set("GlassEdgeTop", glassEdgeTop);
+        Set("GlassEdgeBottom", glassEdgeBottom);
+        Set("Scrim", scrim);
+        Set("Border", border);
+        Set("BorderSubtle", bSubtle);
+        Set("BorderStrong", bStrong);
+        Set("TextPrimary", textPri);
+        Set("TextSecondary", textSec);
+        Set("TextMuted", textMut);
+        Set("TextOnAccent", textOnAcc);
+        Set("Accent", accent);
+        Set("AccentHover", accHov);
+        Set("AccentPressed", accPrs);
+        Set("AccentTint", accTint);
+        Set("Danger", danger);
+        Set("DangerTint", dangerTint);
+        Set("Success", success);
+        Set("SuccessTint", successTint);
+        Set("Warning", warning);
+        Set("WarningTint", warningTint);
+
+        d["Color.GlassSheenTop"] = sheenTop;
+        d["Color.GlassSheenMid"] = sheenMid;
+        d["Color.Shadow"] = shadow;
+
+        var glassEdge = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x2B, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF), 0),
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x22, 0x0F, 0x17, 0x2A), isDark ? 0.45 : 0.55),
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x4A, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x30, 0x0F, 0x17, 0x2A), 1)
+            },
+            new System.Windows.Point(0, 0),
+            new System.Windows.Point(0, 1));
+        glassEdge.Freeze();
+        d["Brush.GlassEdge"] = glassEdge;
+
+        var glassSheen = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF), 0),
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x04, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF), 0.48),
+                new(isDark ? System.Windows.Media.Color.FromArgb(0x10, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x0A, 0x0F, 0x17, 0x2A), 1)
+            },
+            new System.Windows.Point(0, 0),
+            new System.Windows.Point(0, 1));
+        glassSheen.Freeze();
+        d["Brush.GlassSheen"] = glassSheen;
+
+        var inputBrush = new SolidColorBrush(inputBg);
+        inputBrush.Freeze();
+        d["Brush.InputBg"] = inputBrush;
+
+        var popupBrush = new SolidColorBrush(popupBg);
+        popupBrush.Freeze();
+        d["Brush.PopupBg"] = popupBrush;
+
+        return d;
+    }
+
+    private static System.Windows.Media.Color Parse(string hex)
+    {
+        if (ColorPalettePresets.TryParseRgb(hex, out byte r, out byte g, out byte b))
+            return System.Windows.Media.Color.FromRgb(r, g, b);
+        return Colors.Teal;
+    }
+
+    private static System.Windows.Media.Color WithAlpha(System.Windows.Media.Color c, byte alpha) =>
+        System.Windows.Media.Color.FromArgb(alpha, c.R, c.G, c.B);
 }
