@@ -6,6 +6,14 @@ A self-contained, Liquid Glass Windows 10/11 replacement for the basic Windows S
 
 ---
 
+## Download
+
+- **[Download ShotSense v1.0.0 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.0/ShotSense-Setup-1.0.0.exe)** — `86.03 MB` · self-contained Inno Setup installer (no extra prerequisites)
+- **[All Releases / Latest](https://github.com/Mansoor9635/ShotSense/releases/latest)**
+- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.0/ShotSense-Setup-1.0.0.exe.sha256):** `b1d9677526b50cae9d52e0d89b220903029372c24abb31b6085e6242d75d0e10`
+
+---
+
 ## Distribution & In-App Updates
 
 ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.0.exe` via Inno Setup 6) — no separate portable build is maintained.
