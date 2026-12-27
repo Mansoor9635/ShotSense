@@ -863,4 +863,37 @@ public class OcrAndSettingsTests
             Win32Native.ReleaseDC(0, screenDc);
         }
     }
+
+    [Fact]
+    public void QualityProfiles_ResolveScreenshotSize_DefaultsTo4KUhd()
+    {
+        var defaults = new AppSettings();
+        Assert.Equal("Uhd4K", defaults.CaptureResolutionPreset);
+        Assert.Equal(3840, defaults.ActiveResolutionProfile.TargetLongEdge);
+
+        var uhd = QualityProfiles.GetResolution("Uhd4K");
+        var qhd = QualityProfiles.GetResolution("Qhd1440p");
+        var fhd = QualityProfiles.GetResolution("Fhd1080p");
+        var native = QualityProfiles.GetResolution("Native");
+
+        // Full-screen lower-res displays upscale cleanly to exact 4K UHD (16:9)
+        Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, uhd, isFullScreen: true));
+        Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(2560, 1440, 2560, 1440, uhd, isFullScreen: true));
+
+        // Displays already at 4K or higher remain untouched 1:1 native
+        Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(3840, 2160, 3840, 2160, uhd, isFullScreen: true));
+        Assert.Equal((5120, 1440), QualityProfiles.ResolveScreenshotSize(5120, 1440, 5120, 1440, uhd, isFullScreen: true));
+
+        // Regions/windows scale by source monitor density factor (never stretching tiny crops to 3840px wide)
+        Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(960, 540, 1920, 1080, uhd, isFullScreen: false));
+        Assert.Equal((960, 540), QualityProfiles.ResolveScreenshotSize(960, 540, 3840, 2160, uhd, isFullScreen: false));
+
+        // Alternative presets work accurately
+        Assert.Equal((2560, 1440), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, qhd, isFullScreen: true));
+        Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, fhd, isFullScreen: true));
+        Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, native, isFullScreen: true));
+
+        // Unknown ID safely falls back to 4K UHD default
+        Assert.Equal("Uhd4K", QualityProfiles.GetResolution("NonExistent").Id);
+    }
 }

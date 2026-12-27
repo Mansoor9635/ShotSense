@@ -20,6 +20,7 @@ public sealed class AppSettings
     public int JpegQuality { get; set; } = 100;
     public bool PreserveDpiMetadata { get; set; } = false;
     public string CaptureSourcePreset { get; set; } = QualityProfiles.DefaultCaptureId;
+    public string CaptureResolutionPreset { get; set; } = QualityProfiles.DefaultResolutionId;
     public string ScrollQualityPreset { get; set; } = QualityProfiles.DefaultScrollId;
     public string OcrQualityPreset { get; set; } = QualityProfiles.DefaultOcrId;
     public string ThumbnailQualityPreset { get; set; } = QualityProfiles.DefaultThumbnailId;
@@ -162,6 +163,7 @@ public sealed class AppSettings
         JpegQuality = img.JpegQuality;
 
         CaptureSourcePreset = QualityProfiles.GetCapture(CaptureSourcePreset).Id;
+        CaptureResolutionPreset = QualityProfiles.GetResolution(CaptureResolutionPreset).Id;
 
         var mp4 = QualityProfiles.GetMp4(Mp4QualityPreset);
         Mp4QualityPreset = mp4.Id;
@@ -197,6 +199,7 @@ public sealed class AppSettings
         JpegQuality = img.JpegQuality;
 
         CaptureSourcePreset = QualityProfiles.DefaultCaptureId;
+        CaptureResolutionPreset = QualityProfiles.DefaultResolutionId;
 
         var mp4 = QualityProfiles.GetMp4(QualityProfiles.DefaultMp4Id);
         Mp4QualityPreset = mp4.Id;
@@ -217,6 +220,7 @@ public sealed class AppSettings
 
     [JsonIgnore] public ImageQualityProfile ActiveImageProfile => QualityProfiles.GetImage(ImageQualityPreset);
     [JsonIgnore] public CaptureQualityProfile ActiveCaptureProfile => QualityProfiles.GetCapture(CaptureSourcePreset);
+    [JsonIgnore] public CaptureResolutionProfile ActiveResolutionProfile => QualityProfiles.GetResolution(CaptureResolutionPreset);
     [JsonIgnore] public Mp4QualityProfile ActiveMp4Profile => QualityProfiles.GetMp4(Mp4QualityPreset);
     [JsonIgnore] public GifQualityProfile ActiveGifProfile => QualityProfiles.GetGif(GifQualityPreset);
     [JsonIgnore] public ScrollQualityProfile ActiveScrollProfile => QualityProfiles.GetScroll(ScrollQualityPreset);

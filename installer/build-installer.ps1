@@ -40,16 +40,16 @@ Write-Host "==> Staging ReadyToRun app payload for installer..." -ForegroundColo
     -o $stageDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
-Write-Host "==> Compiling Inno Setup installer (publish\ShotSense-Setup-1.0.6.exe)..." -ForegroundColor Cyan
+Write-Host "==> Compiling Inno Setup installer (publish\ShotSense-Setup-1.0.7.exe)..." -ForegroundColor Cyan
 & $iscc (Join-Path $PSScriptRoot "ShotSense.iss")
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
 # Clean staging folder so no portable binary remains anywhere in the project
 Remove-Item $stageDir -Recurse -Force
 
-$installerPath = Join-Path $publishDir "ShotSense-Setup-1.0.6.exe"
+$installerPath = Join-Path $publishDir "ShotSense-Setup-1.0.7.exe"
 $hash = (Get-FileHash $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -Path "$installerPath.sha256" -Value "$hash  ShotSense-Setup-1.0.6.exe" -NoNewline
+Set-Content -Path "$installerPath.sha256" -Value "$hash  ShotSense-Setup-1.0.7.exe" -NoNewline
 
 Write-Host "==> Installer ready: $installerPath" -ForegroundColor Green
 Write-Host "==> SHA256: $hash" -ForegroundColor Green

@@ -229,10 +229,10 @@ public partial class MainHubWindow : Window
         string capLabel = _settings.ActiveCaptureProfile.ForceGdi
             ? "GDI BitBlt"
             : (_getBackendName().Contains("DXGI") ? "DXGI D3D11" : "GDI");
-        SubtitleStatus.Text = $"{capLabel} · {_settings.ActiveImageProfile.ShortLabel} · MP4 {_settings.ActiveMp4Profile.ShortLabel} · {GlassCapabilityService.GetStatusSummary(_settings)}";
+        SubtitleStatus.Text = $"{capLabel} · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel} · MP4 {_settings.ActiveMp4Profile.ShortLabel} · {GlassCapabilityService.GetStatusSummary(_settings)}";
         GlassStatusHint.Text = $"Active rendering mode: {GlassCapabilityService.GetStatusSummary(_settings)}";
 
-        DescFullscreen.Text = $"All monitors, {_settings.ActiveImageProfile.ShortLabel}";
+        DescFullscreen.Text = $"All monitors · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel}";
         DescScroll.Text = $"{_settings.ActiveScrollProfile.ShortLabel} · native BGRA";
         DescRecordMp4.Text = $"H.264 · {_settings.ActiveMp4Profile.ShortLabel} (lossy)";
         DescRecordGif.Text = $"{_settings.ActiveGifProfile.ShortLabel} · 8-bit";
@@ -350,14 +350,14 @@ public partial class MainHubWindow : Window
 
         foreach (var (key, label) in HotkeyRows)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 12, 8) };
+            var row = new Grid { Margin = new Thickness(0, 0, 14, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(154) });
 
             var lblBlock = new TextBlock
             {
                 Text = label,
-                FontSize = 12,
+                FontSize = 13.5,
                 VerticalAlignment = VerticalAlignment.Center
             };
             lblBlock.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
@@ -368,7 +368,8 @@ public partial class MainHubWindow : Window
                 Style = (Style)FindResource("StudioTextBox"),
                 IsReadOnly = true,
                 FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                FontSize = 11,
+                FontSize = 12.5,
+                Padding = new Thickness(8, 6, 8, 6),
                 TextAlignment = TextAlignment.Center,
                 Tag = key,
                 ToolTip = "Click and press a modifier + key combination (e.g. Ctrl+Shift+S)"
@@ -443,6 +444,7 @@ public partial class MainHubWindow : Window
             SelectComboTag(PalettePresetBox, _settings.ColorPalettePreset);
             RefreshCustomColorEditorValues();
 
+            PopulateQualityCombo(ResolutionQualityBox, QualityProfiles.Resolution.Select(p => (p.Id, p.DisplayName)), _settings.CaptureResolutionPreset);
             PopulateQualityCombo(ImageQualityBox, QualityProfiles.Image.Select(p => (p.Id, p.DisplayName)), _settings.ImageQualityPreset);
             PopulateQualityCombo(CaptureQualityBox, QualityProfiles.Capture.Select(p => (p.Id, p.DisplayName)), _settings.CaptureSourcePreset);
             PopulateQualityCombo(Mp4QualityBox, QualityProfiles.Mp4.Select(p => (p.Id, p.DisplayName)), _settings.Mp4QualityPreset);
@@ -454,7 +456,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.6"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.7"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -490,8 +492,20 @@ public partial class MainHubWindow : Window
         box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
     }
 
+    private void OnResolutionPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        string id = (ResolutionQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? QualityProfiles.DefaultResolutionId;
+        var profile = QualityProfiles.GetResolution(id);
+        _settings.CaptureResolutionPreset = profile.Id;
+        _settings.Save();
+        UpdateHeaderSubtitle();
+        SettingsSavedLabel.Text = $"Capture resolution set to {profile.ShortLabel}";
+    }
+
     private void OnSetAllQualityMaxClick(object sender, RoutedEventArgs e)
     {
+        SelectComboTag(ResolutionQualityBox, QualityProfiles.DefaultResolutionId);
         SelectComboTag(ImageQualityBox, QualityProfiles.DefaultImageId);
         SelectComboTag(CaptureQualityBox, QualityProfiles.DefaultCaptureId);
         SelectComboTag(Mp4QualityBox, QualityProfiles.DefaultMp4Id);
@@ -530,8 +544,8 @@ public partial class MainHubWindow : Window
             sp.Children.Add(new TextBlock
             {
                 Text = preset.DisplayName.Replace(" (Default)", ""),
-                FontSize = 11,
-                Margin = new Thickness(5, 0, 0, 0),
+                FontSize = 12.5,
+                Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
             swatchBtn.Content = sp;
@@ -570,15 +584,15 @@ public partial class MainHubWindow : Window
 
         foreach (var (role, label) in roles)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 12, 8) };
+            var row = new Grid { Margin = new Thickness(0, 0, 14, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(106) });
 
             var colorLbl = new TextBlock
             {
                 Text = label,
-                FontSize = 11.5,
+                FontSize = 13.5,
                 VerticalAlignment = VerticalAlignment.Center
             };
             colorLbl.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
@@ -586,9 +600,9 @@ public partial class MainHubWindow : Window
 
             var swatch = new Border
             {
-                Width = 24,
-                Height = 24,
-                CornerRadius = new CornerRadius(7),
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(9),
                 BorderThickness = new Thickness(1),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -603,8 +617,8 @@ public partial class MainHubWindow : Window
             {
                 Style = (Style)FindResource("StudioTextBox"),
                 FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                FontSize = 11,
-                Padding = new Thickness(6, 4, 6, 4),
+                FontSize = 12.5,
+                Padding = new Thickness(8, 5, 8, 5),
                 TextAlignment = TextAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Tag = role,
@@ -1165,6 +1179,7 @@ public partial class MainHubWindow : Window
         _settings.PreferredOcrLanguage = (OcrLangBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
 
         // Apply per-feature quality profiles cleanly
+        _settings.CaptureResolutionPreset = QualityProfiles.GetResolution((ResolutionQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
         var imgProfile = QualityProfiles.GetImage((ImageQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
         _settings.ImageQualityPreset = imgProfile.Id;
         _settings.DefaultImageFormat = imgProfile.Format;

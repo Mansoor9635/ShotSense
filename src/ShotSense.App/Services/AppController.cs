@@ -320,7 +320,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.6";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.7";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -562,7 +562,7 @@ public sealed class AppController : IDisposable
             var res = overlay.Result;
             if (res.Action == "Full")
             {
-                HandleFullCapture(res.Frame, res.FlattenedBitmap);
+                HandleFullCapture(res.Frame, bounds, res.FlattenedBitmap);
                 return;
             }
 
@@ -590,30 +590,39 @@ public sealed class AppController : IDisposable
             switch (res.Action)
             {
                 case "Copy":
-                    FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
+                {
+                    var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
+                    FrameBitmapBridge.CopyToClipboard(scaled);
                     if (_settings.CopyAutoSaves)
                     {
-                        _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot", alsoCopied: true);
+                        _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: true);
                     }
                     else
                     {
-                        _hub?.SetStatus("Copied lossless PNG to clipboard");
-                        _toasts.Show("Copied to clipboard", $"{res.Frame.Width}×{res.Frame.Height} px (lossless PNG)");
+                        _hub?.SetStatus($"Copied {scaled.PixelWidth}×{scaled.PixelHeight} ({_settings.ActiveResolutionProfile.ShortLabel})");
+                        _toasts.Show("Copied to clipboard", $"{scaled.PixelWidth}×{scaled.PixelHeight} px · {_settings.ActiveResolutionProfile.ShortLabel}");
                     }
                     break;
+                }
 
                 case "Save":
+                {
+                    var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
                     if (_settings.AutoCopyToClipboard)
-                        FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
-                    _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot", alsoCopied: _settings.AutoCopyToClipboard);
+                        FrameBitmapBridge.CopyToClipboard(scaled);
+                    _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: _settings.AutoCopyToClipboard);
                     break;
+                }
 
                 case "Pin":
-                    PinBitmap(res.FlattenedBitmap, $"Pin {res.Frame.Width}×{res.Frame.Height}");
+                {
+                    var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
+                    PinBitmap(scaled, $"Pin {scaled.PixelWidth}×{scaled.PixelHeight}");
                     if (_settings.AutoCopyToClipboard)
-                        FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
-                    _toasts.Show("Pinned above windows", _settings.AutoCopyToClipboard ? $"{res.Frame.Width}×{res.Frame.Height} px · copied" : $"{res.Frame.Width}×{res.Frame.Height} px");
+                        FrameBitmapBridge.CopyToClipboard(scaled);
+                    _toasts.Show("Pinned above windows", _settings.AutoCopyToClipboard ? $"{scaled.PixelWidth}×{scaled.PixelHeight} px · copied" : $"{scaled.PixelWidth}×{scaled.PixelHeight} px");
                     break;
+                }
 
                 case "Ocr":
                     var flatFrame = FrameBitmapBridge.FromBitmapSource(res.FlattenedBitmap);
@@ -630,24 +639,49 @@ public sealed class AppController : IDisposable
     public async void CaptureFullScreen()
     {
         if (_captureInProgress) return;
-        await PrepareDesktopSnapshotAsync((frame, _, _) =>
+        await PrepareDesktopSnapshotAsync((frame, bounds, _) =>
         {
             CaptureRecoveryStore.SaveAsync(frame, $"Full {frame.Width}x{frame.Height}");
-            var bmp = FrameBitmapBridge.ToBitmapSource(frame);
+            var scaled = ApplyResolutionTarget(frame, bounds, isFullScreen: true);
+            var bmp = FrameBitmapBridge.ToBitmapSource(scaled);
             if (_settings.PreserveDpiMetadata)
             {
                 var mon = DisplayTopology.GetMonitorInfoForPoint(0, 0);
                 bmp = FrameBitmapBridge.RetagDpi(bmp, mon.DpiScaleX * 96.0, mon.DpiScaleY * 96.0);
             }
-            HandleFullCapture(frame, bmp);
+            HandleFullCapture(scaled, bounds, bmp);
         });
     }
 
-    private void HandleFullCapture(CaptureFrame frame, BitmapSource bmp)
+    private void HandleFullCapture(CaptureFrame frame, Win32Native.RECT bounds, BitmapSource bmp)
     {
+        var profile = _settings.ActiveResolutionProfile;
+        var mon = DisplayTopology.GetMonitorInfoForPoint(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        var (tw, th) = QualityProfiles.ResolveScreenshotSize(bmp.PixelWidth, bmp.PixelHeight, mon.MonitorRect.Width, mon.MonitorRect.Height, profile, isFullScreen: true);
+        if (tw != bmp.PixelWidth || th != bmp.PixelHeight)
+        {
+            var scaled = FrameBitmapBridge.FromBitmapSource(bmp).Resize(tw, th);
+            bmp = FrameBitmapBridge.ToBitmapSource(scaled);
+        }
         if (_settings.AutoCopyToClipboard)
             FrameBitmapBridge.CopyToClipboard(bmp);
         _ = SaveCaptureAsync(bmp, "Full", alsoCopied: _settings.AutoCopyToClipboard);
+    }
+
+    private CaptureFrame ApplyResolutionTarget(CaptureFrame frame, Win32Native.RECT sourceRect, bool isFullScreen)
+    {
+        var mon = DisplayTopology.GetMonitorInfoForPoint(sourceRect.Left + sourceRect.Width / 2, sourceRect.Top + sourceRect.Height / 2);
+        var (tw, th) = QualityProfiles.ResolveScreenshotSize(frame.Width, frame.Height, mon.MonitorRect.Width, mon.MonitorRect.Height, _settings.ActiveResolutionProfile, isFullScreen);
+        return (tw == frame.Width && th == frame.Height) ? frame : frame.Resize(tw, th);
+    }
+
+    private BitmapSource ApplyResolutionTarget(BitmapSource bmp, Win32Native.RECT sourceRect, bool isFullScreen)
+    {
+        var mon = DisplayTopology.GetMonitorInfoForPoint(sourceRect.Left + sourceRect.Width / 2, sourceRect.Top + sourceRect.Height / 2);
+        var (tw, th) = QualityProfiles.ResolveScreenshotSize(bmp.PixelWidth, bmp.PixelHeight, mon.MonitorRect.Width, mon.MonitorRect.Height, _settings.ActiveResolutionProfile, isFullScreen);
+        if (tw == bmp.PixelWidth && th == bmp.PixelHeight) return bmp;
+        var frame = FrameBitmapBridge.FromBitmapSource(bmp).Resize(tw, th);
+        return FrameBitmapBridge.ToBitmapSource(frame);
     }
 
     private void RestoreLastCapture()
@@ -828,10 +862,11 @@ public sealed class AppController : IDisposable
         await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path, profile.JpegQuality));
         AddRecentEntry(path, kind, thumb);
         string name = Path.GetFileName(path);
-        _hub?.SetStatus($"Saved {name} ({profile.ShortLabel})");
+        string resLabel = _settings.ActiveResolutionProfile.ShortLabel;
+        _hub?.SetStatus($"Saved {name} ({bitmap.PixelWidth}×{bitmap.PixelHeight} · {resLabel} · {profile.ShortLabel})");
         _toasts.Show(
             alsoCopied ? "Copied & saved" : "Screenshot saved",
-            $"{name} · {bitmap.PixelWidth}×{bitmap.PixelHeight} px · {profile.ShortLabel}",
+            $"{name} · {bitmap.PixelWidth}×{bitmap.PixelHeight} px · {resLabel} · {profile.ShortLabel}",
             ToastKind.Success,
             actionLabel: "Show",
             onAction: () =>

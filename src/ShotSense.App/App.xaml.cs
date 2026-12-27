@@ -291,7 +291,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.6", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.7", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -391,9 +391,12 @@ public partial class App : System.Windows.Application
             var reloadedLight = AppSettings.Load(tempSettingsPath);
             log.Add($"LightMode_ThemeMode={reloadedLight.ThemeMode}, Window={reloadedLight.CustomPalette.Window}, Accent={reloadedLight.CustomPalette.Accent}");
 
-            // 6. Capture scrolled Settings showing Quick Menu shortcut presets (works with bubble hidden!)
+            // 6. Capture scrolled Settings showing 4K resolution selector + larger readable fonts + Quick Menu shortcut presets!
             var settingsScroller = (System.Windows.Controls.ScrollViewer)hub.FindName("SettingsTabView");
-            settingsScroller.ScrollToVerticalOffset(880);
+            settingsScroller.ScrollToVerticalOffset(760);
+            PumpFrames(320);
+            SnapWindow(hub, Path.Combine(outDir, "15_hub_settings_quality_4k.png"));
+            settingsScroller.ScrollToVerticalOffset(1320);
             PumpFrames(300);
             SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_quickmenu.png"));
 

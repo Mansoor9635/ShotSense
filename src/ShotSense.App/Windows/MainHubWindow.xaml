@@ -435,51 +435,69 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- SETTINGS VIEW (Complete requested controls!) -->
+        <!-- SETTINGS VIEW (Larger, easy-to-read typography + 4K capture resolution setting) -->
         <ScrollViewer x:Name="SettingsTabView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="24,16,24,24" MaxWidth="980" HorizontalAlignment="Stretch">
+            <ScrollViewer.Resources>
+                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                    <Setter Property="FontSize" Value="13" />
+                    <Setter Property="MinHeight" Value="36" />
+                    <Setter Property="Padding" Value="12,6" />
+                </Style>
+                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                    <Setter Property="FontSize" Value="13" />
+                    <Setter Property="Padding" Value="12,8" />
+                </Style>
+                <Style TargetType="TextBox" BasedOn="{StaticResource StudioTextBox}">
+                    <Setter Property="FontSize" Value="13" />
+                    <Setter Property="Padding" Value="12,7" />
+                </Style>
+                <Style TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
+                    <Setter Property="FontSize" Value="13.5" />
+                </Style>
+            </ScrollViewer.Resources>
+            <StackPanel Margin="26,18,26,28" MaxWidth="1020" HorizontalAlignment="Stretch">
 
                 <!-- Appearance, Custom Colour Palette & Motion -->
-                <Grid Margin="0,0,0,8">
-                    <TextBlock Text="Appearance, Custom Colour Palette &amp; Motion" FontSize="11.5" FontWeight="SemiBold"
+                <Grid Margin="0,0,0,10">
+                    <TextBlock Text="Appearance, Custom Colour Palette &amp; Motion" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                    <Button x:Name="BtnApplyTheme" Style="{StaticResource PrimaryButton}" MinHeight="28" Padding="14,4"
+                    <Button x:Name="BtnApplyTheme" Style="{StaticResource PrimaryButton}" MinHeight="34" Padding="16,5" FontSize="13"
                             HorizontalAlignment="Right" Click="OnApplyThemeClick">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{StaticResource Glyph.Check}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                            <TextBlock Text="{StaticResource Glyph.Check}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
                                        Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,6,0" VerticalAlignment="Center" />
                             <TextBlock Text="Apply Theme" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </Grid>
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="16" Margin="0,0,0,16">
+                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="Theme mode" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,6" />
+                        <TextBlock Text="Theme mode" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,7" />
                         <UniformGrid Columns="3" Margin="0,0,-8,14">
-                            <Button x:Name="BtnThemeSystem" Margin="0,0,8,0" Style="{StaticResource GhostButton}" Padding="10,9" Click="OnThemeModePillClick" Tag="System">
+                            <Button x:Name="BtnThemeSystem" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="System">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Info}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{StaticResource Glyph.Info}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
                                     <TextBlock Text="System" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="BtnThemeLight" Margin="0,0,8,0" Style="{StaticResource GhostButton}" Padding="10,9" Click="OnThemeModePillClick" Tag="Light">
+                            <Button x:Name="BtnThemeLight" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="Light">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Sun}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{StaticResource Glyph.Sun}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
                                     <TextBlock Text="Light" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="BtnThemeDark" Margin="0,0,8,0" Style="{StaticResource GhostButton}" Padding="10,9" Click="OnThemeModePillClick" Tag="Dark">
+                            <Button x:Name="BtnThemeDark" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="Dark">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Moon}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{StaticResource Glyph.Moon}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
                                     <TextBlock Text="Dark" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
 
-                        <UniformGrid Columns="2" Margin="0,0,-12,12">
+                        <UniformGrid Columns="2" Margin="0,0,-12,14">
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Surface material" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Surface material" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="GlassModeBox">
                                     <ComboBoxItem Content="Auto" />
                                     <ComboBoxItem Content="Glass" />
@@ -487,7 +505,7 @@
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Motion &amp; 3D animations" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Motion &amp; 3D animations" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="MotionModeBox">
                                     <ComboBoxItem Content="Auto" />
                                     <ComboBoxItem Content="Reduced" />
@@ -496,16 +514,16 @@
                         </UniformGrid>
 
                         <!-- Liquid Glass Transparency Slider (0% = Opaque, 100% = Completely Transparent) -->
-                        <Border CornerRadius="14" Padding="12,10" Margin="0,0,0,14"
+                        <Border CornerRadius="14" Padding="14,12" Margin="0,0,0,16"
                                 Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                             <StackPanel>
-                                <Grid Margin="0,0,0,4">
-                                    <TextBlock Text="Liquid glass transparency" FontSize="11.5" FontWeight="SemiBold"
+                                <Grid Margin="0,0,0,6">
+                                    <TextBlock Text="Liquid glass transparency" FontSize="13.5" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                                    <Border CornerRadius="10" Padding="8,2" HorizontalAlignment="Right"
+                                    <Border CornerRadius="10" Padding="10,2" HorizontalAlignment="Right"
                                             Background="{DynamicResource Brush.AccentTint}">
                                         <TextBlock x:Name="GlassTransparencyLabel" Text="16%"
-                                                   FontFamily="{StaticResource Font.Mono}" FontSize="10.5" FontWeight="SemiBold"
+                                                   FontFamily="{StaticResource Font.Mono}" FontSize="12.5" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Brush.Accent}" />
                                     </Border>
                                 </Grid>
@@ -513,115 +531,121 @@
                                         Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                                         ToolTip="0% = completely opaque · 100% = completely transparent"
                                         ValueChanged="OnGlassTransparencyChanged" />
-                                <Grid Margin="0,2,0,0">
-                                    <TextBlock Text="Opaque (0%)" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Left" />
-                                    <TextBlock Text="Transparent (100%)" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" />
+                                <Grid Margin="0,3,0,0">
+                                    <TextBlock Text="Opaque (0%)" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Left" />
+                                    <TextBlock Text="Transparent (100%)" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" />
                                 </Grid>
                             </StackPanel>
                         </Border>
 
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                <TextBlock Text="Colour palette preset" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Colour palette preset" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="PalettePresetBox" SelectionChanged="OnPalettePresetChanged" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                <Button Style="{StaticResource GhostButton}" Padding="10,6" FontSize="11"
-                                        Content="Customize preset" Margin="0,0,6,0" Click="OnCopyPresetToCustomClick" />
-                                <Button Style="{StaticResource GhostButton}" Padding="10,6" FontSize="11"
+                                <Button Style="{StaticResource GhostButton}" Padding="12,8" FontSize="12.5"
+                                        Content="Customize preset" Margin="0,0,8,0" Click="OnCopyPresetToCustomClick" />
+                                <Button Style="{StaticResource GhostButton}" Padding="12,8" FontSize="12.5"
                                         Content="Reset colours" Click="OnResetPaletteClick" />
                             </StackPanel>
                         </Grid>
 
                         <!-- Visual preset preview chips -->
-                        <WrapPanel x:Name="PaletteSwatchesStrip" Margin="0,0,0,12" />
+                        <WrapPanel x:Name="PaletteSwatchesStrip" Margin="0,0,0,14" />
 
                         <TextBlock Text="Every colour (click any swatch to open picker, or edit hex directly)"
-                                   FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
-                        <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,0,-12,8" />
+                                   FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
+                        <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,0,-12,10" />
 
-                        <TextBlock x:Name="PaletteContrastHint" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="PaletteSavedHint" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource Brush.Success}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="GlassStatusHint" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                        <TextBlock x:Name="PaletteContrastHint" FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
+                        <TextBlock x:Name="PaletteSavedHint" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.Success}" Margin="0,0,0,4" />
+                        <TextBlock x:Name="GlassStatusHint" FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" />
                     </StackPanel>
                 </Border>
 
                 <!-- Quality & Fidelity (Per Feature) -->
-                <Grid Margin="0,0,0,8">
-                    <TextBlock Text="Quality &amp; Fidelity (Per Feature)" FontSize="11" FontWeight="SemiBold"
+                <Grid Margin="0,0,0,10">
+                    <TextBlock Text="Quality &amp; Fidelity (Per Feature)" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="10,4" FontSize="11"
+                    <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="12,6" FontSize="12.5"
                             Content="Set all to Lossless / Max" Click="OnSetAllQualityMaxClick" />
                 </Grid>
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="16" Margin="0,0,0,16">
+                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="Bit-exact lossless: PNG, TIFF (uncompressed), BMP (uncompressed), Blackout redaction, and Scroll native BGRA buffer. Windows Media Foundation H.264 MP4, 8-bit GIF89a, and JPEG are inherently lossy formats tuned to maximum quality."
-                                   FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,0,0,12" LineHeight="16" />
+                        <TextBlock Text="Screenshot capture resolution defaults to 4K UHD (3840×2160 on 16:9 displays). Displays already at 4K+ stay 1:1 native; lower-resolution displays upscale via parallel Catmull-Rom bicubic resampling. Choose Native 1:1 for zero resampling. Bit-exact lossless formats: PNG, TIFF, BMP, Blackout redaction, and Scroll native BGRA."
+                                   FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="19" />
+
+                        <!-- Prominent Screenshot Resolution Setting (Default: 4K UHD) -->
+                        <StackPanel Margin="0,0,0,14">
+                            <TextBlock Text="Screenshot capture resolution" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,5" />
+                            <ComboBox x:Name="ResolutionQualityBox" SelectionChanged="OnResolutionPresetChanged" />
+                        </StackPanel>
 
                         <UniformGrid Columns="2" Margin="0,0,-12,0">
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="ImageQualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="Capture engine (desktop source)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="Capture engine (desktop source)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CaptureQualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="MP4 screen recording (H.264)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="MP4 screen recording (H.264)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="Mp4QualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="GIF screen recording (GIF89a 8-bit)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="GIF screen recording (GIF89a 8-bit)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="GifQualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="Scrolling screenshots" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="Scrolling screenshots" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="ScrollQualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="OCR text extraction" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="OCR text extraction" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="OcrQualityBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="Redaction &amp; blur default" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="Redaction &amp; blur default" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="RedactDefaultBox" />
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,12">
-                                <TextBlock Text="Recent previews (thumbnails)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                            <StackPanel Margin="0,0,12,14">
+                                <TextBlock Text="Recent previews (thumbnails)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="ThumbnailQualityBox" />
                             </StackPanel>
                         </UniformGrid>
 
-                        <CheckBox x:Name="ChkPreserveDpi" Style="{StaticResource ToggleSwitch}"
-                                  Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" Margin="0,2,0,0" />
+                        <CheckBox x:Name="ChkPreserveDpi" Style="{StaticResource ToggleSwitch}" FontSize="13.5"
+                                  Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" Margin="0,4,0,0" />
                     </StackPanel>
                 </Border>
 
                 <!-- Capture, Output & Startup -->
-                <TextBlock Text="Capture, Output &amp; Startup" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
+                <TextBlock Text="Capture, Output &amp; Startup" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="16" Margin="0,0,0,16">
+                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="Save location" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
-                        <Grid Margin="0,0,0,14">
+                        <TextBlock Text="Save location" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                        <Grid Margin="0,0,0,16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SaveFolderBox" Style="{StaticResource StudioTextBox}" Grid.Column="0" Margin="0,0,8,0" />
-                            <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Browse" Click="OnBrowseFolderClick" />
+                            <TextBox x:Name="SaveFolderBox" Style="{StaticResource StudioTextBox}" FontSize="13" Grid.Column="0" Margin="0,0,10,0" />
+                            <Button Grid.Column="1" Style="{StaticResource GhostButton}" FontSize="13" Padding="14,7" Content="Browse" Click="OnBrowseFolderClick" />
                         </Grid>
 
-                        <UniformGrid Columns="3" Margin="0,0,0,14">
+                        <UniformGrid Columns="3" Margin="0,0,0,16">
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Capture delay (sec)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Capture delay (sec)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="DelayBox">
                                     <ComboBoxItem Content="0" />
                                     <ComboBoxItem Content="2" />
@@ -630,7 +654,7 @@
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Record countdown (s)" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="Record countdown (s)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CountdownBox">
                                     <ComboBoxItem Content="0" />
                                     <ComboBoxItem Content="2" />
@@ -639,85 +663,85 @@
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="OCR Language" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock Text="OCR Language" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
                                 <ComboBox x:Name="OcrLangBox" />
                             </StackPanel>
                         </UniformGrid>
 
-                        <CheckBox x:Name="ChkFloatingToolbar" Style="{StaticResource ToggleSwitch}" Content="Show spring floating toolbar after capture" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkQuickBubble" Style="{StaticResource ToggleSwitch}" Content="Show floating live-screen Quick Menu bubble"
-                                  Margin="0,0,0,8" Checked="OnQuickBubbleToggled" Unchecked="OnQuickBubbleToggled" />
-                        <Border CornerRadius="14" Padding="10,8" Margin="0,0,0,12"
+                        <CheckBox x:Name="ChkFloatingToolbar" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Show spring floating toolbar after capture" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkQuickBubble" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Show floating live-screen Quick Menu bubble"
+                                  Margin="0,0,0,10" Checked="OnQuickBubbleToggled" Unchecked="OnQuickBubbleToggled" />
+                        <Border CornerRadius="14" Padding="12,10" Margin="0,0,0,14"
                                 Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                             <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <TextBlock Text="Quick Menu shortcut (works when bubble is hidden)" FontSize="11" FontWeight="SemiBold"
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock Text="Quick Menu shortcut (works when bubble is hidden)" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="9,3" FontSize="10.5"
+                                    <Button Style="{StaticResource GhostButton}" Padding="12,4" FontSize="12"
                                             HorizontalAlignment="Right" Content="Test Quick Menu" Click="OnSummonQuickMenuClick" />
                                 </Grid>
                                 <WrapPanel>
                                     <TextBlock x:Name="QuickMenuChordBadge" Text="Active: Ctrl+Alt+Shift+Q" FontFamily="{StaticResource Font.Mono}"
-                                               FontSize="11" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5" Margin="0,0,6,0"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12" Margin="0,0,8,0"
                                             Content="Ctrl+Alt+Shift+Q" Tag="Ctrl+Alt+Shift+Q" Click="OnQuickMenuPresetClick" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5" Margin="0,0,6,0"
+                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12" Margin="0,0,8,0"
                                             Content="Ctrl+Alt+Space" Tag="Ctrl+Alt+Space" Click="OnQuickMenuPresetClick" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5"
+                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12"
                                             Content="F9" Tag="F9" Click="OnQuickMenuPresetClick" />
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <CheckBox x:Name="ChkCopyAutoSave" Style="{StaticResource ToggleSwitch}" Content="Copy also saves screenshot to disk" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkAutoCopy" Style="{StaticResource ToggleSwitch}" Content="Auto-copy full-screen and saved captures" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkExcludeUi" Style="{StaticResource ToggleSwitch}" Content="Exclude ShotSense UI from captures &amp; recordings" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkIncludeCursor" Style="{StaticResource ToggleSwitch}" Content="Include mouse cursor in recordings" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkGifDither" Style="{StaticResource ToggleSwitch}" Content="Floyd-Steinberg dithering for GIF gradients" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkStartup" Style="{StaticResource ToggleSwitch}" Content="Start minimized to tray when I sign in to Windows" Margin="0,0,0,10" />
-                        <CheckBox x:Name="ChkMinimizeToTray" Style="{StaticResource ToggleSwitch}" Content="Keep running in system tray when closing hub" />
+                        <CheckBox x:Name="ChkCopyAutoSave" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Copy also saves screenshot to disk" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkAutoCopy" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Auto-copy full-screen and saved captures" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkExcludeUi" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Exclude ShotSense UI from captures &amp; recordings" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkIncludeCursor" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Include mouse cursor in recordings" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkGifDither" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Floyd-Steinberg dithering for GIF gradients" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkStartup" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Start minimized to tray when I sign in to Windows" Margin="0,0,0,12" />
+                        <CheckBox x:Name="ChkMinimizeToTray" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Keep running in system tray when closing hub" />
                     </StackPanel>
                 </Border>
 
                 <!-- Rebindable Global Shortcuts -->
-                <TextBlock Text="Global Shortcuts (click box &amp; press new combo)" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
+                <TextBlock Text="Global Shortcuts (click box &amp; press new combo)" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="16" Margin="0,0,0,16">
+                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <UniformGrid x:Name="HotkeysGrid" Columns="2" />
                 </Border>
 
                 <!-- In-App Updates (GitHub Releases) -->
-                <TextBlock Text="Updates" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
+                <TextBlock Text="Updates" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="16" Margin="0,0,0,16">
+                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,12">
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.0.6" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.0.7" FontSize="15" FontWeight="SemiBold" />
                                 <TextBlock x:Name="UpdateStatusText" Text="Updates download and install the Inno Setup package directly in place."
-                                           FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                           FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,3,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnCheckUpdates" Style="{StaticResource GhostButton}" Content="Check for updates" Click="OnCheckUpdatesClick" />
-                                <Button x:Name="BtnInstallUpdate" Visibility="Collapsed" Style="{StaticResource PrimaryButton}"
+                                <Button x:Name="BtnCheckUpdates" Style="{StaticResource GhostButton}" FontSize="12.5" Padding="12,7" Content="Check for updates" Click="OnCheckUpdatesClick" />
+                                <Button x:Name="BtnInstallUpdate" Visibility="Collapsed" Style="{StaticResource PrimaryButton}" FontSize="13"
                                         Content="Install &amp; restart" Margin="8,0,0,0" Click="OnInstallUpdateClick" />
                             </StackPanel>
                         </Grid>
-                        <ProgressBar x:Name="UpdateSettingsProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,10"
+                        <ProgressBar x:Name="UpdateSettingsProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,12"
                                      Minimum="0" Maximum="1" Value="0" Foreground="{DynamicResource Brush.Accent}"
                                      Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
-                        <CheckBox x:Name="ChkAutoCheckUpdates" Style="{StaticResource ToggleSwitch}"
-                                  Content="Check for updates automatically on startup" Margin="0,0,0,10" />
-                        <TextBlock Text="GitHub repository (owner/repo)" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
-                        <TextBox x:Name="UpdateRepoBox" Style="{StaticResource StudioTextBox}" />
+                        <CheckBox x:Name="ChkAutoCheckUpdates" Style="{StaticResource ToggleSwitch}" FontSize="13.5"
+                                  Content="Check for updates automatically on startup" Margin="0,0,0,12" />
+                        <TextBlock Text="GitHub repository (owner/repo)" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                        <TextBox x:Name="UpdateRepoBox" Style="{StaticResource StudioTextBox}" FontSize="13" />
                     </StackPanel>
                 </Border>
 
                 <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource PrimaryButton}" Content="Save preferences" Click="OnSaveSettingsClick" />
-                    <Button Style="{StaticResource GhostButton}" Content="Reset shortcuts" Margin="10,0,0,0" Click="OnResetHotkeysClick" />
-                    <TextBlock x:Name="SettingsSavedLabel" Foreground="{DynamicResource Brush.Success}" FontSize="12"
+                    <Button Style="{StaticResource PrimaryButton}" FontSize="13.5" MinHeight="38" Padding="18,8" Content="Save preferences" Click="OnSaveSettingsClick" />
+                    <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="16,8" Content="Reset shortcuts" Margin="10,0,0,0" Click="OnResetHotkeysClick" />
+                    <TextBlock x:Name="SettingsSavedLabel" Foreground="{DynamicResource Brush.Success}" FontSize="13"
                                VerticalAlignment="Center" Margin="14,0,0,0" />
                 </StackPanel>
             </StackPanel>
@@ -728,7 +752,7 @@
             <Grid>
                 <TextBlock x:Name="FooterStatusText" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}"
                            VerticalAlignment="Center" Text="Ready · Global hotkeys active in tray" />
-                <TextBlock Text="v1.0.6 · Local &amp; offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
+                <TextBlock Text="v1.0.7 · Local &amp; offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
                            Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
         </Border>

@@ -8,15 +8,15 @@ A self-contained, Liquid Glass Windows 10/11 replacement for the basic Windows S
 
 ## Download
 
-- **[Download ShotSense v1.0.6 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.6/ShotSense-Setup-1.0.6.exe)** — `86.24 MB` · self-contained Inno Setup installer (no extra prerequisites)
+- **[Download ShotSense v1.0.7 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.7/ShotSense-Setup-1.0.7.exe)** — `86.24 MB` · self-contained Inno Setup installer (no extra prerequisites)
 - **[All Releases / Latest](https://github.com/Mansoor9635/ShotSense/releases/latest)**
-- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.6/ShotSense-Setup-1.0.6.exe.sha256):** `c061fb1a36385002d11756284c86ef8675c021b81ec2a3dfa4435e434bdef799`
+- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.7/ShotSense-Setup-1.0.7.exe.sha256):** `03b0c0b6ec6f32ca779169104abbb54d6957496a6ef7495c580829dc6c07d314`
 
 ---
 
 ## Distribution & In-App Updates
 
-ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.6.exe` via Inno Setup 6) — no separate portable build is maintained.
+ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.7.exe` via Inno Setup 6) — no separate portable build is maintained.
 
 - **Built-in updater:** Checks GitHub Releases (`Mansoor9635/ShotSense`), downloads the verified Inno Setup installer, validates its PE signature and **SHA-256** checksum, and upgrades in place automatically.
 - **No extra prerequisites:** Bundles the self-contained ReadyToRun .NET 8 x64 runtime, native `d3dcompiler_47.dll` HLSL shader compiler, `Segoe UI Variable`, and `Segoe Fluent Icons`.
@@ -28,7 +28,7 @@ ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-
 | Feature | Highlights |
 | --- | --- |
 | **Lossless Native Capture** | Multi-adapter DXGI 1.2 Desktop Duplication (D3D11) with **real FP16 HDR → sRGB LUT tone-mapping**, GDI fallback, `PNG (lossless)`, `TIFF (uncompressed lossless)`, `BMP (uncompressed lossless)`, `JPEG (lossy q=75–100)`, and dual DIB+PNG lossless clipboard copy |
-| **Per-Feature Quality Profiles** | Every feature defaults to **Lossless / Max**, with independent Settings selectors for Screenshots, Capture Engine, MP4 (`60 fps · 50 Mbps · H.264 High`), GIF (`255c · depth 8 · exact diff · native`), Scroll (`32767 px`), OCR (`3.5×` bicubic), Redaction, and Thumbnails |
+| **Per-Feature Quality Profiles** | Defaults to **4K UHD (`3840 px`)** screenshot resolution (1:1 native on 4K+ displays; parallel Catmull-Rom upscale on lower displays) and **Lossless / Max** everywhere, with independent larger-font Settings selectors for Resolution (`4K UHD`, `2K QHD`, `1080p`, `Native 1:1`), Screenshots, Capture Engine, MP4 (`60 fps · 50 Mbps · H.264 High`), GIF (`255c · depth 8 · exact diff · native`), Scroll (`32767 px`), OCR (`3.5×` bicubic), Redaction, and Thumbnails |
 | **Liquid Glass & Custom Colour Palette** | Rounded pill-forward design tokens, native Windows 11 DWM Mica & Transient Acrylic, HLSL `ps_3_0` frosted blur, live **Liquid glass transparency slider (`0%` opaque → `100%` completely transparent)**, **Midnight Teal** default theme, **7 built-in presets**, and a **13-role Custom Colour Palette** with scrollable HSV/RGB/Hex picker, pinned **Apply & Save** bar, and WCAG readout |
 | **Capture Overlay & Morphing Toolbar** | Sub-150 ms target snapshot (`DwmFlush()` + off-UI DXGI capture), segmented mode pill (`Region`, `Window`, `Full`, `Scroll`, `Record`, `OCR`), zero-alloc 15× loupe, draggable single-capsule morphing toolbar, and smart per-monitor work-area placement |
 | **Studio Editor** | Mica shell, **Crop** tool, non-destructive vector annotations (Select, Arrow, Line, Rect, Ellipse, Pen, Highlighter, Step Badge, Inline Text), Undo/Redo, zoom/pan, presentation backdrop frame, and unsaved-edit close protection |
@@ -71,7 +71,7 @@ Uses `Ctrl+Alt+Shift` chords to avoid clashes with Windows Snipping Tool (`Win+S
 # Run full unit & native integration test suite
 dotnet test ShotSense.sln -c Release
 
-# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.6.exe + .sha256)
+# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.7.exe + .sha256)
 .\installer\build-installer.ps1
 
 # Optional: run automated live UI & core self-verification suites

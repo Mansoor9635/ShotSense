@@ -16,6 +16,12 @@ public sealed record CaptureQualityProfile(
     string DisplayName,
     string ShortLabel);
 
+public sealed record CaptureResolutionProfile(
+    string Id,
+    int TargetLongEdge, // 0 = Native 1:1 monitor pixels (never resample)
+    string DisplayName,
+    string ShortLabel);
+
 public sealed record Mp4QualityProfile(
     string Id,
     int Fps,
@@ -85,6 +91,7 @@ public static class QualityProfiles
 {
     public const string DefaultImageId = "PngLossless";
     public const string DefaultCaptureId = "AutoMax";
+    public const string DefaultResolutionId = "Uhd4K";
     public const string DefaultMp4Id = "Max";
     public const string DefaultGifId = "Max";
     public const string DefaultScrollId = "LosslessMax";
@@ -108,6 +115,14 @@ public static class QualityProfiles
         new("AutoMax", false, false, "Auto Max · DXGI D3D11 + HDR→sRGB (GDI fallback)", "DXGI Max"),
         new("DxgiStrict", false, true, "DXGI Strict · D3D11 GPU Direct", "DXGI Direct"),
         new("GdiBitBlt", true, false, "GDI BitBlt · Win32 compatibility (32-bit)", "GDI BitBlt")
+    ];
+
+    public static readonly IReadOnlyList<CaptureResolutionProfile> Resolution =
+    [
+        new("Uhd4K", 3840, "4K UHD · 3840 px target (native on 4K; Catmull-Rom upscale on lower displays)", "4K UHD"),
+        new("Qhd1440p", 2560, "2K / QHD · 2560 px target (native or Catmull-Rom)", "2K QHD"),
+        new("Fhd1080p", 1920, "Full HD · 1920 px target (native or Catmull-Rom)", "1080p"),
+        new("Native", 0, "Native 1:1 · exact monitor pixels (no resampling)", "Native 1:1")
     ];
 
     // Windows Media Foundation inbox H.264 MFT is inherently lossy; Max pushes High Profile + Quality RC=100 + 50 Mbps @ 60 fps.
@@ -161,6 +176,40 @@ public static class QualityProfiles
 
     public static CaptureQualityProfile GetCapture(string? id) =>
         Capture.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Capture[0];
+
+    public static CaptureResolutionProfile GetResolution(string? id) =>
+        Resolution.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Resolution[0];
+
+    /// <summary>
+    /// Computes the output pixel dimensions for a screenshot under the chosen resolution profile.
+    /// Never downscales displays larger than the target, keeps native 1:1 when TargetLongEdge == 0,
+    /// and scales regions/windows by the source monitor's density factor so tiny UI crops stay natural.
+    /// </summary>
+    public static (int Width, int Height) ResolveScreenshotSize(
+        int srcWidth,
+        int srcHeight,
+        int monitorWidth,
+        int monitorHeight,
+        CaptureResolutionProfile profile,
+        bool isFullScreen)
+    {
+        int sw = Math.Max(1, srcWidth);
+        int sh = Math.Max(1, srcHeight);
+        if (profile.TargetLongEdge <= 0)
+            return (sw, sh);
+
+        int refLong = isFullScreen
+            ? Math.Max(sw, sh)
+            : Math.Max(Math.Max(monitorWidth, monitorHeight), Math.Max(sw, sh));
+
+        if (refLong <= 0 || refLong >= profile.TargetLongEdge)
+            return (sw, sh);
+
+        double scale = profile.TargetLongEdge / (double)refLong;
+        int tw = Math.Max(sw, (int)Math.Round(sw * scale));
+        int th = Math.Max(sh, (int)Math.Round(sh * scale));
+        return (tw, th);
+    }
 
     public static Mp4QualityProfile GetMp4(string? id) =>
         Mp4.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Mp4[0];

@@ -119,18 +119,24 @@ public sealed unsafe class CaptureFrame
         fixed (byte* srcPtr = Pixels)
         fixed (byte* dstPtr = dst.Pixels)
         {
-            for (int ty = 0; ty < targetHeight; ty++)
+            nint srcAddr = (nint)srcPtr;
+            nint dstAddr = (nint)dstPtr;
+
+            void ProcessRow(int ty)
             {
+                byte* sp = (byte*)srcAddr;
+                byte* dp = (byte*)dstAddr;
+
                 float fy = (ty + 0.5f) * scaleY - 0.5f;
                 int iy = (int)MathF.Floor(fy);
                 float ft = fy - iy;
                 ComputeCatmullRomWeights(ft, out float wy0, out float wy1, out float wy2, out float wy3);
 
-                byte* r0 = srcPtr + (long)Math.Clamp(iy - 1, 0, h - 1) * srcStride;
-                byte* r1 = srcPtr + (long)Math.Clamp(iy, 0, h - 1) * srcStride;
-                byte* r2 = srcPtr + (long)Math.Clamp(iy + 1, 0, h - 1) * srcStride;
-                byte* r3 = srcPtr + (long)Math.Clamp(iy + 2, 0, h - 1) * srcStride;
-                byte* dRow = dstPtr + (long)ty * dstStride;
+                byte* r0 = sp + (long)Math.Clamp(iy - 1, 0, h - 1) * srcStride;
+                byte* r1 = sp + (long)Math.Clamp(iy, 0, h - 1) * srcStride;
+                byte* r2 = sp + (long)Math.Clamp(iy + 1, 0, h - 1) * srcStride;
+                byte* r3 = sp + (long)Math.Clamp(iy + 2, 0, h - 1) * srcStride;
+                byte* dRow = dp + (long)ty * dstStride;
 
                 for (int tx = 0; tx < targetWidth; tx++)
                 {
@@ -149,6 +155,11 @@ public sealed unsafe class CaptureFrame
                     }
                 }
             }
+
+            if ((long)targetWidth * targetHeight >= 262_144)
+                Parallel.For(0, targetHeight, ProcessRow);
+            else
+                for (int ty = 0; ty < targetHeight; ty++) ProcessRow(ty);
         }
         _ = xIdx;
         return dst;
