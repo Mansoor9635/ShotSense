@@ -335,11 +335,32 @@ public class OcrAndSettingsTests
             Assert.Equal(15, reloaded.GifFps);
             Assert.True(reloaded.EnableGifDithering);
             Assert.Equal("#12AB34", reloaded.RecentColors[0]);
+            Assert.Equal("Ctrl+Shift+S", reloaded.GetHotkey("Region"));
+            Assert.Equal("Ctrl+Alt+P", reloaded.GetHotkey("TogglePinClickThrough"));
         }
         finally
         {
             if (File.Exists(tempJson)) File.Delete(tempJson);
         }
+    }
+
+    [Fact]
+    public void DisplayTopology_ParsesHotkeysAndClampsNegativeCoordinates()
+    {
+        Assert.True(DisplayTopology.TryParseHotkey("Ctrl+Shift+S", out uint mods, out uint vk));
+        Assert.True((mods & Win32Native.MOD_CONTROL) != 0);
+        Assert.True((mods & Win32Native.MOD_SHIFT) != 0);
+        Assert.Equal((uint)'S', vk);
+
+        Assert.True(DisplayTopology.TryParseHotkey("Ctrl+Alt+P", out uint m2, out uint vk2));
+        Assert.True((m2 & Win32Native.MOD_ALT) != 0);
+        Assert.Equal((uint)'P', vk2);
+
+        // Secondary monitor located left of primary (negative coordinates!)
+        var leftMonitorWork = new Win32Native.RECT { Left = -1920, Top = 0, Right = 0, Bottom = 1040 };
+        var (cx, cy) = DisplayTopology.ClampIntoWorkArea(-2050, 990, 420, 80, leftMonitorWork, margin: 8);
+        Assert.Equal(-1912, cx);
+        Assert.Equal(952, cy);
     }
 
     private static CaptureFrame RenderTextWithGdi(string text, int width, int height)

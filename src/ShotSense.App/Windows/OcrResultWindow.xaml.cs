@@ -1,28 +1,28 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using ShotSense.App.Rendering;
+using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Ocr;
-using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
 public partial class OcrResultWindow : Window
 {
     private readonly CaptureFrame _frame;
+    private readonly AppSettings _settings;
     private readonly Action<CaptureFrame>? _onOpenInStudio;
-    private readonly IReadOnlyList<(string Tag, string DisplayName)> _languages;
     private bool _initializing = true;
 
-    public OcrResultWindow(CaptureFrame frame, OcrExtractionResult initialResult, Action<CaptureFrame>? onOpenInStudio = null)
+    public OcrResultWindow(CaptureFrame frame, OcrExtractionResult initialResult, AppSettings settings, Action<CaptureFrame>? onOpenInStudio = null)
     {
         InitializeComponent();
         _frame = frame;
+        _settings = settings;
         _onOpenInStudio = onOpenInStudio;
-        _languages = OcrService.GetAvailableLanguages();
 
-        foreach (var lang in _languages)
+        foreach (var lang in OcrService.GetAvailableLanguages())
             LanguageBox.Items.Add(new ComboBoxItem { Content = lang.DisplayName, Tag = lang.Tag });
 
         var match = LanguageBox.Items.OfType<ComboBoxItem>()
@@ -33,17 +33,20 @@ public partial class OcrResultWindow : Window
         ApplyResult(initialResult);
         _initializing = false;
 
-        Loaded += (_, _) => SpringAnimator.Shared.SpringPopIn(Card, 0.86, 18, 0, SpringConfig.FloatingToolbar);
+        Loaded += (_, _) => WindowBackdropService.Apply(this, BackdropKind.TransientAcrylic, _settings, excludeFromCapture: true);
     }
 
     private void ApplyResult(OcrExtractionResult result)
     {
+        bool empty = string.IsNullOrWhiteSpace(result.FullText);
+        ResultTextBox.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        EmptyStatePanel.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        BtnCopyAll.IsEnabled = !empty;
+
         ResultTextBox.Text = result.FullText;
         int words = result.Lines.Sum(l => l.Words.Count);
-        MetaText.Text = $"{words} words  •  {result.FullText.Length} chars  •  {result.LanguageTag}";
-        StatusText.Text = string.IsNullOrWhiteSpace(result.FullText) ? "No readable text found." : "Ready — copied automatically.";
-        if (!string.IsNullOrWhiteSpace(result.FullText))
-            System.Windows.Clipboard.SetText(result.FullText);
+        MetaText.Text = empty ? $"0 words · {result.LanguageTag}" : $"{words} words · {result.FullText.Length} chars · {result.LanguageTag}";
+        StatusText.Text = empty ? string.Empty : "Ready to copy";
     }
 
     private async void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
@@ -51,7 +54,7 @@ public partial class OcrResultWindow : Window
         if (_initializing || LanguageBox.SelectedItem is not ComboBoxItem item || item.Tag is not string tag)
             return;
 
-        StatusText.Text = $"Re-scanning with {tag}...";
+        StatusText.Text = $"Scanning ({tag})...";
         try
         {
             var result = await OcrService.RecognizeAsync(_frame, tag);
@@ -65,11 +68,12 @@ public partial class OcrResultWindow : Window
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
+        if (string.IsNullOrWhiteSpace(ResultTextBox.Text)) return;
         System.Windows.Clipboard.SetText(ResultTextBox.Text);
-        StatusText.Text = "Copied to clipboard!";
+        StatusText.Text = "Copied to clipboard";
     }
 
     private void OnOpenImageClick(object sender, RoutedEventArgs e) => _onOpenInStudio?.Invoke(_frame);
     private void OnDrag(object sender, MouseButtonEventArgs e) => DragMove();
-    private void OnCloseClick(object sender, RoutedEventArgs e) => SpringAnimator.Shared.SpringPopOut(Card, Close);
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }

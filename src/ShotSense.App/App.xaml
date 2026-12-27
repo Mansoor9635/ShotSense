@@ -5,7 +5,10 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="Theme/ShotSenseTheme.xaml" />
+                <ResourceDictionary Source="Theme/Tokens.Base.xaml" />
+                <ResourceDictionary Source="Theme/Theme.Dark.xaml" />
+                <ResourceDictionary Source="Theme/Icons.xaml" />
+                <ResourceDictionary Source="Theme/Controls.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

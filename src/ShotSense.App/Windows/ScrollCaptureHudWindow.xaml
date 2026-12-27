@@ -8,12 +8,9 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
-        Width="252" Height="390">
-    <Border x:Name="Card" Margin="10" Background="#F40F1522" BorderBrush="#38BDF8" BorderThickness="1.2"
-            CornerRadius="14" Padding="12" MouseLeftButtonDown="OnDrag">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Opacity="0.6" />
-        </Border.Effect>
+        Width="264" Height="420">
+    <Border x:Name="Card" Margin="8" Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="12"
+            MouseLeftButtonDown="OnDrag">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -24,24 +21,48 @@
 
             <StackPanel Grid.Row="0" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal">
-                    <Path Data="{StaticResource IconScroll}" Stroke="#38BDF8" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,7,0" />
-                    <TextBlock Text="Scroll Capture" Foreground="#F1F5F9" FontSize="13" FontWeight="SemiBold" />
+                    <TextBlock Text="{StaticResource Glyph.Scroll}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <TextBlock Text="Scroll Capture" FontFamily="{StaticResource Font.Display}"
+                               FontSize="{StaticResource Type.Subtitle}" FontWeight="SemiBold" />
                 </StackPanel>
-                <TextBlock x:Name="InfoText" Text="Scroll down inside region, or tap Auto-Scroll." Foreground="#94A3B8" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0" />
+                <TextBlock x:Name="InfoText" Text="Scroll down inside the region, or tap Auto-Scroll."
+                           FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <!-- Stitch Warning Banner (recovery UI) -->
+                <Border x:Name="WarningBanner" Visibility="Collapsed" Margin="0,6,0,0" Padding="8,5" CornerRadius="8"
+                        Background="{DynamicResource Brush.WarningTint}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1">
+                    <TextBlock x:Name="WarningText" FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}"
+                               Text="Could not match last frame. Scroll slightly slower or retry." />
+                </Border>
             </StackPanel>
 
             <!-- Live stitched thumbnail preview -->
-            <Border Grid.Row="1" Background="#080C14" BorderBrush="#263348" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+            <Border Grid.Row="1" Background="{DynamicResource Brush.Canvas}"
+                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <Image x:Name="PreviewImage" Stretch="Uniform" VerticalAlignment="Top" />
                 </ScrollViewer>
             </Border>
 
-            <TextBlock x:Name="SizeText" Grid.Row="2" Text="Height: 0 px  •  1 frame"
-                       Foreground="#38BDF8" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8" HorizontalAlignment="Center" />
+            <StackPanel Grid.Row="2" Margin="0,8,0,8">
+                <TextBlock x:Name="SizeText" Text="Height: 0 px  ·  1 frame"
+                           FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                           FontSize="11" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" />
+                <ProgressBar x:Name="ProgressBar" Height="3" Margin="0,6,0,0" Maximum="100" Value="10"
+                             Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
+            </StackPanel>
 
             <StackPanel Grid.Row="3">
-                <Button x:Name="BtnAutoScroll" Style="{StaticResource GhostButton}" Content="Start Auto-Scroll" Margin="0,0,0,6" Click="OnAutoScrollClick" />
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BtnAutoScroll" Grid.Column="0" Style="{StaticResource GhostButton}"
+                            Content="Auto-Scroll" Margin="0,0,6,0" Click="OnAutoScrollClick" />
+                    <Button x:Name="BtnRetry" Grid.Column="1" Style="{StaticResource GhostButton}"
+                            Content="Retry" Click="OnRetryClick" ToolTip="Re-capture current frame to recover stitch" />
+                </Grid>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

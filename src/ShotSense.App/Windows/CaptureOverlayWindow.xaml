@@ -17,182 +17,212 @@
           MouseLeftButtonUp="OnOverlayMouseUp"
           MouseRightButtonDown="OnOverlayRightClick">
 
-        <!-- Frozen desktop capture -->
+        <!-- Frozen desktop capture (1:1 physical pixels) -->
         <Image x:Name="BackdropImage" Stretch="Fill" SnapsToDevicePixels="True"
                RenderOptions.BitmapScalingMode="NearestNeighbor" />
 
-        <!-- Dark scrim with crisp rectangular cutout around selection or hovered window -->
-        <Path x:Name="ScrimPath" Fill="#88070B14" IsHitTestVisible="False" />
+        <!-- Subtle quiet scrim with crisp rectangular cutout around selection -->
+        <Path x:Name="ScrimPath" Fill="{DynamicResource Brush.Scrim}" IsHitTestVisible="False" />
 
-        <!-- Active window hover / selection border -->
+        <!-- Active selection / hovered window hairline border (single accent) -->
         <Border x:Name="SelectionBorder" Visibility="Collapsed"
-                BorderBrush="#38BDF8" BorderThickness="2"
+                BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1.5"
                 IsHitTestVisible="False" SnapsToDevicePixels="True" />
 
-        <!-- Inline live annotation canvas clipped precisely inside finalized selection -->
+        <!-- Live inline annotation canvas (exact native physical pixel space) -->
         <Canvas x:Name="InlineCanvasHost" Visibility="Collapsed" ClipToBounds="True">
             <rendering:AnnotationCanvasControl x:Name="InlineCanvas" />
         </Canvas>
 
-        <!-- Window title pill when hovering a window -->
+        <!-- Quick Measure Caliper overlay inside finalized capture -->
+        <Canvas x:Name="QuickMeasureCanvas" Visibility="Collapsed" Background="Transparent"
+                MouseLeftButtonDown="OnMeasureDown" MouseMove="OnMeasureMove" MouseLeftButtonUp="OnMeasureUp">
+            <Line x:Name="QuickCalLine" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1.5" />
+            <Border x:Name="QuickCalBadge" Style="{StaticResource GlassSurface}" Padding="8,3" IsHitTestVisible="False">
+                <TextBlock x:Name="QuickCalText" FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextPrimary}" />
+            </Border>
+        </Canvas>
+
+        <!-- Window hover label pill -->
         <Border x:Name="WindowTagPill" Visibility="Collapsed"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
-                Background="#E60E1524" BorderBrush="#38BDF8" BorderThickness="1"
-                CornerRadius="7" Padding="10,4" IsHitTestVisible="False">
-            <TextBlock x:Name="WindowTagText" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold" />
+                Style="{StaticResource GlassSurface}" CornerRadius="8" Padding="8,4" IsHitTestVisible="False">
+            <TextBlock x:Name="WindowTagText" FontSize="{StaticResource Type.Caption}" FontWeight="Medium"
+                       Foreground="{DynamicResource Brush.TextPrimary}" />
         </Border>
 
-        <!-- Dimension readout pill -->
+        <!-- Dimension & format pill -->
         <Border x:Name="DimPill" Visibility="Collapsed"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
-                Background="#E80D1320" BorderBrush="#334155" BorderThickness="1"
-                CornerRadius="6" Padding="8,3" IsHitTestVisible="False">
-            <TextBlock x:Name="DimText" Foreground="#38BDF8" FontSize="11.5" FontWeight="SemiBold"
-                       FontFamily="Consolas" Typography.NumeralAlignment="Tabular" />
+                Style="{StaticResource GlassSurface}" CornerRadius="6" Padding="8,2" IsHitTestVisible="False">
+            <TextBlock x:Name="DimText" FontSize="{StaticResource Type.Micro}" FontWeight="Medium"
+                       FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource Brush.TextPrimary}" />
         </Border>
 
-        <!-- Top center subtle instruction hint pill -->
-        <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
-                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
-                CornerRadius="18" Padding="14,7" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="4" Opacity="0.45" />
-            </Border.Effect>
-            <StackPanel Orientation="Horizontal">
-                <Ellipse Width="8" Height="8" Fill="#38BDF8" Margin="0,0,8,0" VerticalAlignment="Center" />
-                <TextBlock x:Name="HintText" Foreground="#E2E8F0" FontSize="12" FontWeight="Medium"
-                           Text="Drag to select region  •  Click a window to snap  •  Space toggles mode  •  Esc to cancel" />
-            </StackPanel>
+        <!-- Top Segmented Mode Pill (Region / Window / Full / Scroll / Record / OCR) -->
+        <Border x:Name="ModePill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,16,0,0"
+                Style="{StaticResource GlassSurface}" Padding="4">
+            <Grid>
+                <!-- Subtle HLSL liquid refraction sheen -->
+                <Border CornerRadius="16" Background="{DynamicResource Brush.GlassSheen}" IsHitTestVisible="False" />
+                <StackPanel x:Name="ModeButtonsPanel" Orientation="Horizontal">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Region" Click="OnModeSwitchClick" ToolTip="Region Capture">
+                        <TextBlock Text="Region" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Window" Click="OnModeSwitchClick" ToolTip="Window Capture">
+                        <TextBlock Text="Window" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Full" Click="OnModeSwitchClick" ToolTip="Capture Full Screen">
+                        <TextBlock Text="Full" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="ScrollRegion" Click="OnModeSwitchClick" ToolTip="Scrolling Capture">
+                        <TextBlock Text="Scroll" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="RecordMp4" Click="OnModeSwitchClick" ToolTip="Record Video (MP4)">
+                        <TextBlock Text="Record" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Ocr" Click="OnModeSwitchClick" ToolTip="Extract Text (OCR)">
+                        <TextBlock Text="OCR" FontSize="11.5" FontWeight="Medium" />
+                    </Button>
+                </StackPanel>
+            </Grid>
         </Border>
 
-        <!-- Live magnified pixel loupe following cursor -->
+        <!-- Quiet 15× Magnifier Loupe -->
         <Border x:Name="LoupeCard" Visibility="Collapsed"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
-                Background="#F00D1320" BorderBrush="#38BDF8" BorderThickness="1.2"
-                CornerRadius="10" Padding="5" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="6" Opacity="0.55" />
-            </Border.Effect>
+                Style="{StaticResource GlassSurface}" CornerRadius="12" Padding="6" IsHitTestVisible="False">
             <StackPanel>
-                <Grid Width="110" Height="110">
-                    <Image x:Name="LoupeImage" Width="110" Height="110"
-                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                    <Rectangle Width="110" Height="1" Fill="#AA38BDF8" VerticalAlignment="Center" />
-                    <Rectangle Width="1" Height="110" Fill="#AA38BDF8" HorizontalAlignment="Center" />
-                    <Rectangle Width="10" Height="10" Stroke="#FFFFFF" StrokeThickness="1.2"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Grid>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,1">
-                    <Border x:Name="LoupeSwatch" Width="10" Height="10" CornerRadius="2"
-                            BorderBrush="#64748B" BorderThickness="1" Margin="0,0,5,0" />
-                    <TextBlock x:Name="LoupeHexText" Foreground="#F1F5F9" FontSize="10.5"
-                               FontFamily="Consolas" Text="#000000" />
+                <Border CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
+                    <Grid Width="105" Height="105">
+                        <Image x:Name="LoupeImage" Width="105" Height="105" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <Rectangle Width="105" Height="1" Fill="{DynamicResource Brush.Accent}" Opacity="0.55" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="105" Fill="{DynamicResource Brush.Accent}" Opacity="0.55" HorizontalAlignment="Center" />
+                        <Rectangle Width="7" Height="7" Stroke="White" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,2">
+                    <Border x:Name="LoupeSwatch" Width="10" Height="10" CornerRadius="3"
+                            BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Margin="0,0,6,0" />
+                    <TextBlock x:Name="LoupeHexText" FontSize="10.5" FontFamily="{StaticResource Font.Mono}"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextPrimary}" Text="#000000" />
                 </StackPanel>
-                <TextBlock x:Name="LoupeCoordText" Foreground="#94A3B8" FontSize="9.5"
-                           FontFamily="Consolas" HorizontalAlignment="Center" Text="0, 0" />
+                <TextBlock x:Name="LoupeCoordText" FontSize="10" FontFamily="{StaticResource Font.Mono}"
+                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextSecondary}"
+                           HorizontalAlignment="Center" Text="0, 0" />
             </StackPanel>
         </Border>
 
-        <!-- UNIQUE TWIST: Spring-animated Floating Editing Toolbar immediately after capture -->
+        <!-- SIGNATURE: Single-Capsule Draggable, Morphing Liquid-Glass Floating Toolbar -->
         <Canvas x:Name="FloatingToolbarHost" Visibility="Collapsed">
-            <StackPanel x:Name="FloatingToolbarStack">
-                <!-- Primary Floating Toolbar Pill -->
-                <Border x:Name="FloatingToolbarPill"
-                        Background="#F20F1522"
-                        BorderBrush="#334563"
-                        BorderThickness="1"
-                        CornerRadius="14"
-                        Padding="6,5">
-                    <Border.Effect>
-                        <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="8" Opacity="0.62" />
-                    </Border.Effect>
-                    <StackPanel x:Name="ToolbarButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- Quick Annotation Tools -->
-                        <Button x:Name="BtnToolArrow" Style="{StaticResource ToolbarIconButton}" ToolTip="Arrow (A)" Click="OnToolClick" Tag="Arrow">
-                            <Path Data="{StaticResource IconArrow}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolRect" Style="{StaticResource ToolbarIconButton}" ToolTip="Rectangle (R)" Click="OnToolClick" Tag="Rectangle">
-                            <Path Data="{StaticResource IconRect}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolEllipse" Style="{StaticResource ToolbarIconButton}" ToolTip="Ellipse (E)" Click="OnToolClick" Tag="Ellipse">
-                            <Path Data="{StaticResource IconEllipse}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolPen" Style="{StaticResource ToolbarIconButton}" ToolTip="Pen (P)" Click="OnToolClick" Tag="Pen">
-                            <Path Data="{StaticResource IconPen}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolHighlighter" Style="{StaticResource ToolbarIconButton}" ToolTip="Highlighter (H)" Click="OnToolClick" Tag="Highlighter">
-                            <Path Data="{StaticResource IconHighlighter}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolStep" Style="{StaticResource ToolbarIconButton}" ToolTip="Step Badge (N)" Click="OnToolClick" Tag="StepBadge">
-                            <Path Data="{StaticResource IconStep}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolText" Style="{StaticResource ToolbarIconButton}" ToolTip="Text (T)" Click="OnToolClick" Tag="Text">
-                            <Path Data="{StaticResource IconText}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-
-                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
-
-                        <!-- Sensitive Info Redaction -->
-                        <Button x:Name="BtnToolBlur" Style="{StaticResource ToolbarIconButton}" ToolTip="Gaussian Blur (B)" Click="OnToolClick" Tag="Blur">
-                            <Path Data="{StaticResource IconBlur}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolPixelate" Style="{StaticResource ToolbarIconButton}" ToolTip="Pixelate / Mosaic (M)" Click="OnToolClick" Tag="Pixelate">
-                            <Path Data="{StaticResource IconMosaic}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnToolRedact" Style="{StaticResource ToolbarIconButton}" ToolTip="Solid Redact (D)" Click="OnToolClick" Tag="Redact">
-                            <Path Data="{StaticResource IconRedact}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-
-                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
-
-                        <!-- Undo + Smart Actions -->
-                        <Button x:Name="BtnUndo" Style="{StaticResource ToolbarIconButton}" ToolTip="Undo (Ctrl+Z)" Click="OnUndoClick">
-                            <Path Data="{StaticResource IconUndo}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnOcr" Style="{StaticResource ToolbarIconButton}" ToolTip="Extract Text (OCR)" Click="OnOcrClick">
-                            <Path Data="{StaticResource IconOcr}" Stroke="#38BDF8" StrokeThickness="1.85" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnPin" Style="{StaticResource ToolbarIconButton}" ToolTip="Pin Above Windows" Click="OnPinClick">
-                            <Path Data="{StaticResource IconPin}" Stroke="#A78BFA" StrokeThickness="1.8" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnExpand" Style="{StaticResource ToolbarIconButton}" ToolTip="Open in Studio Editor" Click="OnExpandClick">
-                            <Path Data="{StaticResource IconExpand}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-
-                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
-
-                        <Button x:Name="BtnSave" Style="{StaticResource ToolbarIconButton}" ToolTip="Save PNG (Ctrl+S)" Click="OnSaveClick">
-                            <Path Data="{StaticResource IconSave}" Stroke="#10B981" StrokeThickness="1.8" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" />
-                        </Button>
-                        <Button x:Name="BtnCopy" Style="{StaticResource PrimaryButton}" Padding="11,6" Margin="4,0,2,0"
-                                ToolTip="Copy &amp; Done (Enter / Ctrl+C)" Click="OnCopyClick">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconCopy}" Stroke="#081018" StrokeThickness="2" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" />
-                                <TextBlock Text="Copy" FontSize="12" FontWeight="Bold" />
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="BtnCancel" Style="{StaticResource ToolbarIconButton}" ToolTip="Cancel (Esc)" Click="OnCancelClick">
-                            <Path Data="{StaticResource IconClose}" Stroke="#94A3B8" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="14" Height="14" Stretch="Uniform" />
-                        </Button>
-                    </StackPanel>
+            <Grid x:Name="FloatingToolbarContainer">
+                <!-- GPU-frosted blurred capture slice clipped behind toolbar capsule -->
+                <Border x:Name="ToolbarBlurBackdrop" CornerRadius="16" ClipToBounds="True" IsHitTestVisible="False">
+                    <Image x:Name="ToolbarBlurImage" Stretch="Fill" />
                 </Border>
 
-                <!-- Contextual Secondary Pill: Color swatches & stroke thickness (springs in when annotating!) -->
-                <Border x:Name="SubToolbarPill" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,6,0,0"
-                        Background="#EB111827" BorderBrush="#2A364B" BorderThickness="1"
-                        CornerRadius="11" Padding="10,5">
-                    <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="4" Opacity="0.48" />
-                    </Border.Effect>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <StackPanel x:Name="SwatchPanel" Orientation="Horizontal" VerticalAlignment="Center" />
-                        <Rectangle Width="1" Height="16" Fill="#293549" Margin="8,0" />
-                        <TextBlock x:Name="SubSliderLabel" Text="Size" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <Slider x:Name="SubSlider" Width="88" Minimum="2" Maximum="28" Value="3.5"
-                                VerticalAlignment="Center" ValueChanged="OnSubSliderChanged" />
-                    </StackPanel>
+                <Border x:Name="FloatingToolbarPill" Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="6,4">
+                    <Grid>
+                        <Border CornerRadius="12" Background="{DynamicResource Brush.GlassSheen}" IsHitTestVisible="False" />
+                        <StackPanel x:Name="ToolbarRow" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Drag Grip -->
+                            <Border x:Name="DragGrip" Padding="4,6" Cursor="SizeAll" ToolTip="Drag toolbar"
+                                    Background="Transparent"
+                                    MouseLeftButtonDown="OnGripMouseDown"
+                                    MouseMove="OnGripMouseMove"
+                                    MouseLeftButtonUp="OnGripMouseUp">
+                                <TextBlock Text="{StaticResource Glyph.Grip}" FontFamily="{StaticResource Font.Icons}"
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                            </Border>
+
+                            <!-- Grouped Tool Buttons -->
+                            <Button x:Name="BtnGroupDraw" Style="{StaticResource ToolbarIconButton}" Padding="8,0"
+                                    ToolTip="Draw tools (A Arrow · R Rect · E Ellipse · P Pen · H Highlight · N Step)"
+                                    Click="OnGroupClick" Tag="Draw">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Draw}" FontFamily="{StaticResource Font.Icons}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Draw" FontSize="11.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BtnGroupText" Style="{StaticResource ToolbarIconButton}" Padding="8,0"
+                                    ToolTip="Text callout (T)"
+                                    Click="OnGroupClick" Tag="Text">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Text}" FontFamily="{StaticResource Font.Icons}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Text" FontSize="11.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BtnGroupRedact" Style="{StaticResource ToolbarIconButton}" Padding="8,0"
+                                    ToolTip="Redact sensitive info (D Blackout ★ · B Blur · M Pixelate)"
+                                    Click="OnGroupClick" Tag="Redact">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Redact}" FontFamily="{StaticResource Font.Icons}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Redact" FontSize="11.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BtnOcr" Style="{StaticResource ToolbarIconButton}" Padding="8,0"
+                                    ToolTip="Extract text offline (O)" Click="OnOcrClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Ocr}" FontFamily="{StaticResource Font.Icons}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="OCR" FontSize="11.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BtnGroupMeasure" Style="{StaticResource ToolbarIconButton}" Padding="8,0"
+                                    ToolTip="Measure distance in pixels" Click="OnGroupClick" Tag="Measure">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Ruler}" FontFamily="{StaticResource Font.Icons}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Measure" FontSize="11.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Inline Morphing Tool Options Drawer (single capsule!) -->
+                            <Border x:Name="MorphOptionsHost" Visibility="Collapsed" Margin="4,0" Padding="6,2"
+                                    CornerRadius="10" Background="{DynamicResource Brush.Surface}"
+                                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
+                                <StackPanel x:Name="MorphOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+                            </Border>
+
+                            <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Border}" Margin="6,0" />
+
+                            <Button x:Name="BtnUndo" Style="{StaticResource ToolbarIconButton}" ToolTip="Undo (Ctrl+Z)" Click="OnUndoClick">
+                                <TextBlock Text="{StaticResource Glyph.Undo}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
+                            </Button>
+                            <Button x:Name="BtnExpand" Style="{StaticResource ToolbarIconButton}" ToolTip="Open in Studio Editor" Click="OnExpandClick">
+                                <TextBlock Text="{StaticResource Glyph.Expand}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
+                            </Button>
+
+                            <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Border}" Margin="4,0" />
+
+                            <!-- Primary Actions: Pin, Save, Copy -->
+                            <Button x:Name="BtnPin" Style="{StaticResource ToolbarIconButton}" ToolTip="Pin above windows" Click="OnPinClick">
+                                <TextBlock Text="{StaticResource Glyph.Pin}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
+                            </Button>
+                            <Button x:Name="BtnSave" Style="{StaticResource ToolbarIconButton}" ToolTip="Save file (Ctrl+S)" Click="OnSaveClick">
+                                <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
+                            </Button>
+                            <Button x:Name="BtnCopy" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Margin="4,0,2,0"
+                                    ToolTip="Copy &amp; Done (Enter / Ctrl+C)" Click="OnCopyClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                               Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Copy" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.TextOnAccent}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="BtnCancel" Style="{StaticResource ToolbarIconButton}" ToolTip="Cancel (Esc)" Click="OnCancelClick">
+                                <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="11" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
                 </Border>
-            </StackPanel>
+            </Grid>
         </Canvas>
     </Grid>
 </Window>

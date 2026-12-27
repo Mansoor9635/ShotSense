@@ -1,0 +1,64 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- Unified single icon family: Native Windows 11 Segoe Fluent Icons -->
+    <!-- Zero custom mixed-weight SVGs, crisp at every DPI, zero external assets -->
+    <sys:String x:Key="Glyph.Region">&#xE740;</sys:String>       <!-- Crop / FullScreen -->
+    <sys:String x:Key="Glyph.Crop">&#xE7A8;</sys:String>         <!-- Crop -->
+    <sys:String x:Key="Glyph.Window">&#xE737;</sys:String>       <!-- Window -->
+    <sys:String x:Key="Glyph.Fullscreen">&#xE740;</sys:String>   <!-- FullScreen -->
+    <sys:String x:Key="Glyph.Scroll">&#xE70D;</sys:String>       <!-- ChevronDown / Scroll -->
+    <sys:String x:Key="Glyph.Record">&#xE714;</sys:String>       <!-- Video -->
+    <sys:String x:Key="Glyph.Gif">&#xEB9F;</sys:String>          <!-- Photo / Gif -->
+    <sys:String x:Key="Glyph.Ocr">&#xE8D2;</sys:String>          <!-- Text / Font -->
+    <sys:String x:Key="Glyph.Ruler">&#xECC6;</sys:String>        <!-- Ruler / Measure -->
+    <sys:String x:Key="Glyph.Picker">&#xEF3C;</sys:String>       <!-- Eyedropper -->
+    <sys:String x:Key="Glyph.Pin">&#xE718;</sys:String>          <!-- Pin -->
+    <sys:String x:Key="Glyph.Unpin">&#xE77A;</sys:String>        <!-- Unpin -->
+    <sys:String x:Key="Glyph.Copy">&#xE8C8;</sys:String>         <!-- Copy -->
+    <sys:String x:Key="Glyph.Save">&#xE74E;</sys:String>         <!-- Save -->
+    <sys:String x:Key="Glyph.Undo">&#xE7A7;</sys:String>         <!-- Undo -->
+    <sys:String x:Key="Glyph.Redo">&#xE7A6;</sys:String>         <!-- Redo -->
+    <sys:String x:Key="Glyph.Delete">&#xE74D;</sys:String>       <!-- Delete -->
+    <sys:String x:Key="Glyph.Folder">&#xE8B7;</sys:String>       <!-- Folder -->
+    <sys:String x:Key="Glyph.Settings">&#xE713;</sys:String>     <!-- Settings -->
+    <sys:String x:Key="Glyph.Close">&#xE8BB;</sys:String>        <!-- ChromeClose -->
+    <sys:String x:Key="Glyph.Minimize">&#xE921;</sys:String>     <!-- ChromeMinimize -->
+    <sys:String x:Key="Glyph.Maximize">&#xE922;</sys:String>     <!-- ChromeMaximize -->
+    <sys:String x:Key="Glyph.Check">&#xE73E;</sys:String>        <!-- CheckMark -->
+    <sys:String x:Key="Glyph.Grip">&#xE76F;</sys:String>         <!-- GripperDotsVertical -->
+    <sys:String x:Key="Glyph.More">&#xE712;</sys:String>         <!-- More -->
+    <sys:String x:Key="Glyph.Select">&#xE8B0;</sys:String>       <!-- Pointer / Select -->
+    <sys:String x:Key="Glyph.Draw">&#xE70F;</sys:String>         <!-- Edit / Draw -->
+    <sys:String x:Key="Glyph.Pen">&#xEDC6;</sys:String>          <!-- Handwriting / Pen -->
+    <sys:String x:Key="Glyph.Highlighter">&#xE7E6;</sys:String>  <!-- Highlight -->
+    <sys:String x:Key="Glyph.Arrow">&#xE72A;</sys:String>        <!-- Forward Arrow -->
+    <sys:String x:Key="Glyph.Line">&#xE738;</sys:String>         <!-- Remove / Line -->
+    <sys:String x:Key="Glyph.Rect">&#xE739;</sys:String>         <!-- Checkbox / Rect -->
+    <sys:String x:Key="Glyph.Ellipse">&#xEA3A;</sys:String>      <!-- CircleRing -->
+    <sys:String x:Key="Glyph.Step">&#xE90F;</sys:String>         <!-- Bulleted/Numbered -->
+    <sys:String x:Key="Glyph.Text">&#xE8D2;</sys:String>         <!-- Font -->
+    <sys:String x:Key="Glyph.Redact">&#xE72E;</sys:String>       <!-- Lock / Redact -->
+    <sys:String x:Key="Glyph.Blur">&#xE753;</sys:String>         <!-- Blur / Effect -->
+    <sys:String x:Key="Glyph.Pixelate">&#xF0E2;</sys:String>     <!-- GridView / Mosaic -->
+    <sys:String x:Key="Glyph.Expand">&#xE740;</sys:String>       <!-- Open Studio -->
+    <sys:String x:Key="Glyph.Play">&#xE768;</sys:String>         <!-- Play -->
+    <sys:String x:Key="Glyph.Pause">&#xE769;</sys:String>        <!-- Pause -->
+    <sys:String x:Key="Glyph.Stop">&#xE71A;</sys:String>         <!-- Stop -->
+    <sys:String x:Key="Glyph.Restore">&#xE777;</sys:String>      <!-- Refresh / Restore -->
+    <sys:String x:Key="Glyph.Rotate">&#xE7AD;</sys:String>       <!-- Rotate -->
+    <sys:String x:Key="Glyph.Unlock">&#xE785;</sys:String>       <!-- Unlock -->
+    <sys:String x:Key="Glyph.ZoomIn">&#xE8A3;</sys:String>       <!-- ZoomIn -->
+    <sys:String x:Key="Glyph.ZoomOut">&#xE71F;</sys:String>      <!-- ZoomOut -->
+    <sys:String x:Key="Glyph.Info">&#xE946;</sys:String>         <!-- Info -->
+    <sys:String x:Key="Glyph.Warning">&#xE7BA;</sys:String>      <!-- Warning -->
+    <sys:String x:Key="Glyph.ChevronDown">&#xE70D;</sys:String>  <!-- ChevronDown -->
+    <sys:String x:Key="Glyph.ChevronRight">&#xE76C;</sys:String> <!-- ChevronRight -->
+    <sys:String x:Key="Glyph.Keyboard">&#xE765;</sys:String>     <!-- Keyboard -->
+    <sys:String x:Key="Glyph.Sun">&#xE706;</sys:String>          <!-- Light -->
+    <sys:String x:Key="Glyph.Moon">&#xE708;</sys:String>         <!-- Dark -->
+    <sys:String x:Key="Glyph.Frame">&#xE8A7;</sys:String>        <!-- Frame -->
+    <sys:String x:Key="Glyph.PassThrough">&#xE890;</sys:String>  <!-- View / Click-through -->
+
+</ResourceDictionary>

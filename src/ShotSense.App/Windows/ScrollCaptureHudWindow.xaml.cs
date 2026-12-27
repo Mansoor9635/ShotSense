@@ -1,40 +1,46 @@
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Native;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
 public partial class ScrollCaptureHudWindow : Window
 {
     private readonly Win32Native.RECT _region;
+    private readonly AppSettings _settings;
     private readonly ScrollStitcher _stitcher;
     private readonly Action<CaptureFrame> _onFinished;
     private readonly DispatcherTimer _sampleTimer;
     private readonly DispatcherTimer _autoScrollTimer;
     private readonly Window _borderWindow;
-    private bool _autoScrolling;
-    private int _staleTicks;
 
-    public ScrollCaptureHudWindow(Win32Native.RECT region, CaptureFrame initialFrame, Action<CaptureFrame> onFinished)
+    private bool _autoScrolling;
+    private bool _stitchBusy;
+    private int _staleTicks;
+    private int _failedMatches;
+
+    public ScrollCaptureHudWindow(Win32Native.RECT region, CaptureFrame initialFrame, AppSettings settings, Action<CaptureFrame> onFinished)
     {
         InitializeComponent();
         _region = region;
+        _settings = settings;
         _stitcher = new ScrollStitcher(initialFrame);
         _onFinished = onFinished;
-        _borderWindow = BuildBorderWindow(region);
+        _borderWindow = BuildBorderWindow(region, settings);
 
         UpdatePreview(initialFrame);
 
-        _sampleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
-        _sampleTimer.Tick += (_, _) => CaptureAndStitch();
+        _sampleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _sampleTimer.Tick += async (_, _) => await CaptureAndStitchOffUiAsync();
 
-        _autoScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(340) };
+        _autoScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(360) };
         _autoScrollTimer.Tick += (_, _) =>
         {
             int cx = _region.Left + _region.Width / 2;
@@ -44,20 +50,22 @@ public partial class ScrollCaptureHudWindow : Window
 
         Loaded += (_, _) =>
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_EXCLUDEFROMCAPTURE);
+            WindowBackdropService.Apply(this, BackdropKind.TransientAcrylic, _settings, excludeFromCapture: true);
 
+            var mon = DisplayTopology.GetMonitorInfoForRect(_region);
             var src = PresentationSource.FromVisual(this);
-            double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-            double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? mon.DpiScaleX;
+            double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? mon.DpiScaleY;
 
-            double rightX = _region.Right / dpiX + 12;
-            double leftX = _region.Left / dpiX - Width - 12;
-            Left = (rightX + Width <= SystemParameters.VirtualScreenWidth) ? rightX : Math.Max(12, leftX);
-            Top = Math.Clamp(_region.Top / dpiY, 16, Math.Max(16, SystemParameters.VirtualScreenHeight - Height - 16));
+            int desiredX = (int)(_region.Right + 12 * dpiX);
+            if (desiredX + Width * dpiX > mon.WorkRect.Right)
+                desiredX = (int)(_region.Left - (Width + 12) * dpiX);
+            var (cx, cy) = DisplayTopology.ClampIntoWorkArea(desiredX, _region.Top, (int)(Width * dpiX), (int)(Height * dpiY), mon.WorkRect);
+            Left = cx / dpiX;
+            Top = cy / dpiY;
 
             _borderWindow.Show();
-            SpringAnimator.Shared.SpringPopIn(Card, 0.8, 16, 0, SpringConfig.FloatingToolbar);
+            SpringAnimator.Shared.SpringPopIn(Card, 0.86, 12, 0, SpringConfig.FloatingToolbar);
             _sampleTimer.Start();
         };
 
@@ -69,13 +77,13 @@ public partial class ScrollCaptureHudWindow : Window
         };
     }
 
-    private static Window BuildBorderWindow(Win32Native.RECT rect)
+    private static Window BuildBorderWindow(Win32Native.RECT rect, AppSettings settings)
     {
         var border = new System.Windows.Shapes.Rectangle
         {
-            Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
-            StrokeThickness = 2,
-            StrokeDashArray = [6, 3]
+            Stroke = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("Brush.Accent"),
+            StrokeThickness = 1.5,
+            StrokeDashArray = [5, 3]
         };
         var win = new Window
         {
@@ -90,10 +98,8 @@ public partial class ScrollCaptureHudWindow : Window
         };
         win.Loaded += (_, _) =>
         {
-            var hwnd = new WindowInteropHelper(win).Handle;
-            int ex = Win32Native.GetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE);
-            Win32Native.SetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE, ex | Win32Native.WS_EX_TRANSPARENT | Win32Native.WS_EX_LAYERED | Win32Native.WS_EX_TOOLWINDOW);
-            Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_EXCLUDEFROMCAPTURE);
+            WindowBackdropService.SetExcludedFromCapture(win, settings.ExcludeOwnUiFromCapture);
+            WindowBackdropService.SetClickThrough(win, true);
 
             var src = PresentationSource.FromVisual(win);
             double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
@@ -106,35 +112,79 @@ public partial class ScrollCaptureHudWindow : Window
         return win;
     }
 
-    private void CaptureAndStitch()
+    /// <summary>
+    /// Runs capture + ScrollStitcher correlation + thumbnail downscale completely off the UI thread!
+    /// </summary>
+    private async Task CaptureAndStitchOffUiAsync()
     {
-        var frame = GdiScreenCapturer.CaptureRegion(_region.Left, _region.Top, _region.Width, _region.Height);
-        var res = _stitcher.TryAppend(frame);
-        if (res.Appended)
+        if (_stitchBusy) return;
+        _stitchBusy = true;
+
+        try
         {
-            _staleTicks = 0;
-            var merged = _stitcher.BuildResult();
-            UpdatePreview(merged);
-            InfoText.Text = $"Stitched +{res.DetectedOffsetY} px ({res.Confidence * 100:0}% match)";
-        }
-        else if (_autoScrolling)
-        {
-            _staleTicks++;
-            if (_staleTicks >= 9)
+            var outcome = await Task.Run(() =>
             {
-                StopAutoScroll();
-                InfoText.Text = "Reached end of scrollable content!";
+                var frame = GdiScreenCapturer.CaptureRegion(_region.Left, _region.Top, _region.Width, _region.Height);
+                var res = _stitcher.TryAppend(frame);
+                CaptureFrame? thumb = null;
+                if (res.Appended)
+                {
+                    var full = _stitcher.BuildResult();
+                    int thumbW = 216;
+                    int thumbH = Math.Max(1, (int)Math.Round(full.Height * (thumbW / (double)full.Width)));
+                    thumb = full.Width > thumbW ? full.Resize(thumbW, Math.Min(thumbH, 2200)) : full;
+                }
+                return (res, thumb);
+            });
+
+            if (outcome.res.Appended)
+            {
+                _staleTicks = 0;
+                _failedMatches = 0;
+                WarningBanner.Visibility = Visibility.Collapsed;
+                if (outcome.thumb is not null)
+                    UpdatePreview(outcome.thumb);
+                InfoText.Text = $"Stitched +{outcome.res.DetectedOffsetY} px ({outcome.res.Confidence * 100:0}% match)";
+                ProgressBar.Value = Math.Min(100, _stitcher.FrameCount * 8);
             }
+            else if (outcome.res.Confidence < 0.35)
+            {
+                _failedMatches++;
+                if (_failedMatches >= 3)
+                {
+                    WarningBanner.Visibility = Visibility.Visible;
+                    WarningText.Text = "Overlap didn't match. Scroll slightly slower or back up, then tap Retry.";
+                }
+            }
+            else if (_autoScrolling)
+            {
+                _staleTicks++;
+                if (_staleTicks >= 9)
+                {
+                    StopAutoScroll();
+                    InfoText.Text = "Reached end of scrollable content.";
+                    ProgressBar.Value = 100;
+                }
+            }
+        }
+        finally
+        {
+            _stitchBusy = false;
         }
     }
 
-    private void UpdatePreview(CaptureFrame frame)
+    private void UpdatePreview(CaptureFrame thumb)
     {
-        int thumbW = 204;
-        int thumbH = Math.Max(1, (int)Math.Round(frame.Height * (thumbW / (double)frame.Width)));
-        var thumb = frame.Width > thumbW ? frame.Resize(thumbW, Math.Min(thumbH, 2400)) : frame;
         PreviewImage.Source = FrameBitmapBridge.ToBitmapSource(thumb);
-        SizeText.Text = $"Height: {_stitcher.Height} px  •  {_stitcher.FrameCount} frames";
+        SizeText.Text = $"Height: {_stitcher.Height} px  ·  {_stitcher.FrameCount} frames";
+    }
+
+    private async void OnRetryClick(object sender, RoutedEventArgs e)
+    {
+        _failedMatches = 0;
+        WarningBanner.Visibility = Visibility.Collapsed;
+        InfoText.Text = "Retrying frame match...";
+        await CaptureAndStitchOffUiAsync();
     }
 
     private void OnAutoScrollClick(object sender, RoutedEventArgs e)
@@ -144,8 +194,8 @@ public partial class ScrollCaptureHudWindow : Window
         {
             _autoScrolling = true;
             _staleTicks = 0;
-            BtnAutoScroll.Content = "Pause Auto-Scroll";
-            InfoText.Text = "Auto-scrolling... click Pause or Finish anytime.";
+            BtnAutoScroll.Content = "Pause Scroll";
+            InfoText.Text = "Auto-scrolling... pause or finish anytime.";
             _autoScrollTimer.Start();
         }
     }
@@ -154,7 +204,7 @@ public partial class ScrollCaptureHudWindow : Window
     {
         _autoScrolling = false;
         _autoScrollTimer.Stop();
-        BtnAutoScroll.Content = "Start Auto-Scroll";
+        BtnAutoScroll.Content = "Auto-Scroll";
     }
 
     private void OnFinishClick(object sender, RoutedEventArgs e)
@@ -162,6 +212,7 @@ public partial class ScrollCaptureHudWindow : Window
         StopAutoScroll();
         _sampleTimer.Stop();
         var finalFrame = _stitcher.BuildResult();
+        CaptureRecoveryStore.SaveAsync(finalFrame, $"Scroll {finalFrame.Width}x{finalFrame.Height}");
         Close();
         _onFinished(finalFrame);
     }

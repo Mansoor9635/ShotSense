@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Effects;
@@ -8,6 +10,7 @@ using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App;
 
@@ -135,6 +138,19 @@ public partial class App : System.Windows.Application
             // 7. OCR check
             var langs = OcrService.GetAvailableLanguages();
             lines.Add($"OcrLanguages={string.Join(",", langs.Select(l => l.Tag))}");
+
+            // 8. Liquid Glass HLSL shader + DWM capability + fast snapshot benchmark
+            var settings = new AppSettings();
+            lines.Add($"GlassStatus={GlassCapabilityService.GetStatusSummary(settings)}");
+            lines.Add($"HlslShaderSupported={LiquidGlassShaderEffect.IsSupported}");
+
+            var benchSw = Stopwatch.StartNew();
+            var vb = Win32Native.GetVirtualScreenBounds();
+            var _ = WindowEnumerator.EnumerateVisibleWindows();
+            var snap = capturer.CaptureRegion(vb.Left, vb.Top, vb.Width, vb.Height, timeoutMs: 80);
+            benchSw.Stop();
+            lines.Add($"SnapshotAndEnumMs={benchSw.ElapsedMilliseconds}");
+            lines.Add($"FullFrame={snap.Width}x{snap.Height}");
 
             lines.Add("STATUS=PASS");
             File.WriteAllLines(reportPath, lines);

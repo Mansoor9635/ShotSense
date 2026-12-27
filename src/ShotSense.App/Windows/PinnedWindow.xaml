@@ -15,13 +15,14 @@
         MouseWheel="OnMouseWheel"
         MouseDoubleClick="OnDoubleClick">
     <Window.ContextMenu>
-        <ContextMenu Background="#121826" Foreground="#F1F5F9" BorderBrush="#334155">
-            <MenuItem Header="Copy Image" Click="OnCopyClick" />
+        <ContextMenu>
+            <MenuItem Header="Copy Image" InputGestureText="Lossless PNG" Click="OnCopyClick" />
             <MenuItem Header="Extract Text (OCR)" Click="OnOcrClick" />
             <MenuItem Header="Open in Studio Editor" Click="OnEditClick" />
             <MenuItem Header="Save PNG..." Click="OnSaveClick" />
             <Separator />
-            <MenuItem Header="Toggle Always on Top" IsCheckable="True" IsChecked="True" Click="OnToggleTopmost" />
+            <MenuItem Header="Always on Top" IsCheckable="True" IsChecked="True" Click="OnToggleTopmost" />
+            <MenuItem Header="Enable Click-Through" InputGestureText="Ctrl+Alt+P to unlock" Click="OnEnableClickThrough" />
             <MenuItem Header="Reset Zoom &amp; Opacity" Click="OnResetClick" />
             <Separator />
             <MenuItem Header="Close Pin" Click="OnCloseClick" />
@@ -29,44 +30,53 @@
         </ContextMenu>
     </Window.ContextMenu>
 
-    <Grid x:Name="PinRoot" Margin="14">
-        <Border x:Name="FrameBorder" Background="#0D111A" CornerRadius="10" BorderBrush="#38BDF8" BorderThickness="1.2" ClipToBounds="True">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="6" Opacity="0.62" />
-            </Border.Effect>
+    <Grid x:Name="PinRoot" Margin="10">
+        <Border x:Name="FrameBorder" Background="{DynamicResource Brush.Canvas}" CornerRadius="10"
+                BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1" ClipToBounds="True">
             <Grid>
-                <Image x:Name="PinImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Image x:Name="PinImage" Stretch="Uniform" />
 
-                <!-- Hover spring-animated mini toolbar -->
+                <!-- Hover Liquid-Glass mini control bar -->
                 <Border x:Name="HoverBar" Visibility="Collapsed"
                         HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
-                        Background="#EC0F1522" BorderBrush="#334563" BorderThickness="1"
-                        CornerRadius="10" Padding="4,3">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="28" Height="28" ToolTip="Copy" Click="OnCopyClick">
-                            <Path Data="{StaticResource IconCopy}" Stroke="#F1F5F9" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
+                        Style="{StaticResource GlassSurface}" CornerRadius="12" Padding="6,4">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Copy lossless PNG" Click="OnCopyClick">
+                            <TextBlock Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="28" Height="28" ToolTip="OCR Extract" Click="OnOcrClick">
-                            <Path Data="{StaticResource IconOcr}" Stroke="#38BDF8" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Extract text (OCR)" Click="OnOcrClick">
+                            <TextBlock Text="{StaticResource Glyph.Ocr}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="28" Height="28" ToolTip="Edit in Studio" Click="OnEditClick">
-                            <Path Data="{StaticResource IconExpand}" Stroke="#F1F5F9" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Open in Studio" Click="OnEditClick">
+                            <TextBlock Text="{StaticResource Glyph.Draw}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="28" Height="28" ToolTip="Save PNG" Click="OnSaveClick">
-                            <Path Data="{StaticResource IconSave}" Stroke="#10B981" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Click-through (Ctrl+Alt+P or tray to unlock)" Click="OnEnableClickThrough">
+                            <TextBlock Text="{StaticResource Glyph.PassThrough}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="28" Height="28" ToolTip="Close Pin" Click="OnCloseClick">
-                            <Path Data="{StaticResource IconClose}" Stroke="#F87171" StrokeThickness="1.9" Width="11" Height="11" Stretch="Uniform" />
+                        <Slider x:Name="OpacitySlider" Width="62" Minimum="0.22" Maximum="1.0" Value="1.0"
+                                Margin="6,0" ToolTip="Opacity (or Ctrl+Wheel)" ValueChanged="OnOpacitySliderChanged" />
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Save PNG" Click="OnSaveClick">
+                            <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Close Pin" Click="OnCloseClick">
+                            <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="10" />
                         </Button>
                     </StackPanel>
                 </Border>
 
-                <!-- Transient zoom / opacity badge -->
+                <!-- Bottom-right drag resize grip -->
+                <Border x:Name="ResizeGrip" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Width="16" Height="16" Cursor="SizeNWSE" Background="Transparent"
+                        MouseLeftButtonDown="OnResizeDown" MouseMove="OnResizeMove" MouseLeftButtonUp="OnResizeUp">
+                    <Path Data="M4,14 L14,4 M9,14 L14,9" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1.6" />
+                </Border>
+
+                <!-- Transient zoom / opacity / lock badge -->
                 <Border x:Name="BadgePill" Visibility="Collapsed"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,8"
-                        Background="#DF0F1522" BorderBrush="#334155" BorderThickness="1"
-                        CornerRadius="8" Padding="9,3" IsHitTestVisible="False">
-                    <TextBlock x:Name="BadgeText" Foreground="#38BDF8" FontSize="11" FontFamily="Consolas" FontWeight="SemiBold" />
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"
+                        Style="{StaticResource GlassSurface}" CornerRadius="8" Padding="8,3" IsHitTestVisible="False">
+                    <TextBlock x:Name="BadgeText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                               FontSize="10.5" Foreground="{DynamicResource Brush.TextPrimary}" />
                 </Border>
             </Grid>
         </Border>

@@ -1,0 +1,45 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Pure Solid High-Contrast Fallback (zero transparency, SystemColors WCAG AAA) -->
+    <SolidColorBrush x:Key="Brush.Canvas" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.Window" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.WindowMica" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.Surface" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.SurfaceHover" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.SurfacePressed" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.Elevated" Color="{x:Static SystemColors.WindowColor}" />
+
+    <SolidColorBrush x:Key="Brush.GlassTint" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.GlassTintSolid" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.GlassEdgeTop" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="Brush.GlassEdgeBottom" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="Brush.GlassEdge" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="Brush.GlassSheen" Color="Transparent" />
+    <SolidColorBrush x:Key="Brush.Scrim" Color="#99000000" />
+
+    <SolidColorBrush x:Key="Brush.Border" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="Brush.BorderSubtle" Color="{x:Static SystemColors.WindowFrameColor}" />
+    <SolidColorBrush x:Key="Brush.BorderStrong" Color="{x:Static SystemColors.WindowTextColor}" />
+
+    <SolidColorBrush x:Key="Brush.TextPrimary" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="Brush.TextSecondary" Color="{x:Static SystemColors.WindowTextColor}" />
+    <SolidColorBrush x:Key="Brush.TextMuted" Color="{x:Static SystemColors.GrayTextColor}" />
+    <SolidColorBrush x:Key="Brush.TextOnAccent" Color="{x:Static SystemColors.HighlightTextColor}" />
+
+    <SolidColorBrush x:Key="Brush.Accent" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.AccentHover" Color="{x:Static SystemColors.HotTrackColor}" />
+    <SolidColorBrush x:Key="Brush.AccentPressed" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.AccentTint" Color="{x:Static SystemColors.HighlightColor}" />
+
+    <SolidColorBrush x:Key="Brush.Danger" Color="#FF4D4D" />
+    <SolidColorBrush x:Key="Brush.DangerTint" Color="Transparent" />
+    <SolidColorBrush x:Key="Brush.Success" Color="#3DDC84" />
+    <SolidColorBrush x:Key="Brush.SuccessTint" Color="Transparent" />
+    <SolidColorBrush x:Key="Brush.Warning" Color="#FFC857" />
+    <SolidColorBrush x:Key="Brush.WarningTint" Color="Transparent" />
+
+    <SolidColorBrush x:Key="Brush.InputBg" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.PopupBg" Color="{x:Static SystemColors.WindowColor}" />
+
+</ResourceDictionary>

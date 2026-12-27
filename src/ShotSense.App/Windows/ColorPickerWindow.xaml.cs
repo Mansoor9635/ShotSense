@@ -17,7 +17,12 @@ public partial class ColorPickerWindow : Window
     private readonly Win32Native.RECT _bounds;
     private readonly Action<string> _onColorPicked;
     private readonly IReadOnlyList<string> _recentColors;
-    private WriteableBitmap? _zoomBitmap;
+
+    private const int Radius = 7;
+    private const int Patch = Radius * 2 + 1;
+    private readonly byte[] _buf = new byte[Patch * Patch * 4];
+    private readonly WriteableBitmap _zoomBitmap = new(Patch, Patch, 96, 96, PixelFormats.Bgra32, null);
+
     private double _dpiX = 1.0;
     private double _dpiY = 1.0;
     private ColorInfo _current;
@@ -38,6 +43,7 @@ public partial class ColorPickerWindow : Window
         _onColorPicked = onColorPicked;
 
         BackdropImage.Source = FrameBitmapBridge.ToBitmapSource(frame);
+        ZoomImage.Source = _zoomBitmap;
         BuildRecentSwatches();
 
         Loaded += (_, _) =>
@@ -52,8 +58,8 @@ public partial class ColorPickerWindow : Window
             Top = _bounds.Top / _dpiY;
             Width = _bounds.Width / _dpiX;
             Height = _bounds.Height / _dpiY;
-            SpringAnimator.Shared.SpringPopIn(HintPill, 0.86, -12, 0, SpringConfig.FloatingToolbar);
-            SpringAnimator.Shared.SpringPopIn(HistoryPill, 0.86, 12, 0.05, SpringConfig.FloatingToolbar);
+            SpringAnimator.Shared.SpringPopIn(HintPill, 0.9, -10, 0, SpringConfig.FloatingToolbar);
+            SpringAnimator.Shared.SpringPopIn(HistoryPill, 0.9, 10, 0.04, SpringConfig.FloatingToolbar);
             Activate();
             Focus();
         };
@@ -64,44 +70,57 @@ public partial class ColorPickerWindow : Window
         RecentSwatchesPanel.Children.Clear();
         foreach (var hex in _recentColors.Take(8))
         {
-            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.Cyan);
-            RecentSwatchesPanel.Children.Add(new Border
+            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
+            var btn = new Button
             {
-                Width = 18,
-                Height = 18,
-                CornerRadius = new CornerRadius(5),
+                Width = 20,
+                Height = 20,
                 Margin = new Thickness(3, 0, 3, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = $"Copy {hex}",
                 Background = new SolidColorBrush(col),
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 116, 139)),
+                BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
                 BorderThickness = new Thickness(1)
-            });
+            };
+            var tmpl = new ControlTemplate(typeof(Button));
+            var bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            tmpl.VisualTree = bd;
+            btn.Template = tmpl;
+            btn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                PickedHex = hex;
+                PickedFormattedColor = hex;
+                System.Windows.Clipboard.SetText(hex);
+                DialogResult = true;
+                Close();
+            };
+            RecentSwatchesPanel.Children.Add(btn);
         }
     }
 
     private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         var dip = e.GetPosition(RootGrid);
-        const int radius = 7;
-        const int patch = radius * 2 + 1;
-        _zoomBitmap ??= new WriteableBitmap(patch, patch, 96, 96, PixelFormats.Bgra32, null);
+        int cx = Math.Clamp((int)Math.Floor(dip.X * _dpiX), 0, _frame.Width - 1);
+        int cy = Math.Clamp((int)Math.Floor(dip.Y * _dpiY), 0, _frame.Height - 1);
 
-        int cx = Math.Clamp((int)Math.Round(dip.X * _dpiX), 0, _frame.Width - 1);
-        int cy = Math.Clamp((int)Math.Round(dip.Y * _dpiY), 0, _frame.Height - 1);
-
-        byte[] buf = new byte[patch * patch * 4];
-        for (int dy = -radius; dy <= radius; dy++)
+        for (int dy = -Radius; dy <= Radius; dy++)
         {
             int sy = Math.Clamp(cy + dy, 0, _frame.Height - 1);
-            for (int dx = -radius; dx <= radius; dx++)
+            for (int dx = -Radius; dx <= Radius; dx++)
             {
                 int sx = Math.Clamp(cx + dx, 0, _frame.Width - 1);
                 var p = _frame.GetPixel(sx, sy);
-                int idx = ((dy + radius) * patch + (dx + radius)) * 4;
-                buf[idx] = p.B; buf[idx + 1] = p.G; buf[idx + 2] = p.R; buf[idx + 3] = 255;
+                int idx = ((dy + Radius) * Patch + (dx + Radius)) * 4;
+                _buf[idx] = p.B; _buf[idx + 1] = p.G; _buf[idx + 2] = p.R; _buf[idx + 3] = 255;
             }
         }
-        _zoomBitmap.WritePixels(new Int32Rect(0, 0, patch, patch), buf, patch * 4, 0);
-        ZoomImage.Source = _zoomBitmap;
+        _zoomBitmap.WritePixels(new Int32Rect(0, 0, Patch, Patch), _buf, Patch * 4, 0);
 
         var center = _frame.GetPixel(cx, cy);
         _current = new ColorInfo(center.R, center.G, center.B);
@@ -109,16 +128,26 @@ public partial class ColorPickerWindow : Window
         HexText.Text = _current.Hex;
         RgbText.Text = _current.Rgb;
         HslText.Text = _current.HslString;
-        CmykText.Text = _current.CmykString;
+
         double cw = _current.ContrastRatio(new ColorInfo(255, 255, 255));
         double cb = _current.ContrastRatio(new ColorInfo(0, 0, 0));
-        ContrastText.Text = $"W {cw:F1}:1 • B {cb:F1}:1";
+        UpdateWcagBadge(WcagWhiteBadge, WcagWhiteText, "W", cw);
+        UpdateWcagBadge(WcagBlackBadge, WcagBlackText, "B", cb);
 
-        double lx = dip.X + 24;
-        double ly = dip.Y + 24;
-        if (lx + 168 > Width) lx = dip.X - 178;
-        if (ly + 260 > Height) ly = dip.Y - 268;
+        double lx = dip.X + 20;
+        double ly = dip.Y + 20;
+        if (lx + 208 > Width) lx = dip.X - 214;
+        if (ly + 256 > Height) ly = dip.Y - 262;
         InspectorCard.Margin = new Thickness(lx, ly, 0, 0);
+    }
+
+    private void UpdateWcagBadge(Border badge, TextBlock text, string label, double ratio)
+    {
+        string grade = ratio >= 7.0 ? "AAA" : (ratio >= 4.5 ? "AA" : "Fail");
+        bool pass = ratio >= 4.5;
+        text.Text = $"{label} {ratio:F1} {grade}";
+        badge.Background = (System.Windows.Media.Brush)FindResource(pass ? "Brush.SuccessTint" : "Brush.DangerTint");
+        text.Foreground = (System.Windows.Media.Brush)FindResource(pass ? "Brush.Success" : "Brush.Danger");
     }
 
     private void OnLeftClick(object sender, MouseButtonEventArgs e)

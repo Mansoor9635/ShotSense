@@ -3,93 +3,350 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32;
+using System.Windows.Threading;
 using ShotSense.App.Models;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
 public partial class AnnotationEditorWindow : Window
 {
-    private static readonly string[] SwatchHexes = ["#38BDF8", "#F43F5E", "#10B981", "#F59E0B", "#A855F7", "#FFFFFF", "#0F172A"];
+    private static readonly string[] CalmSwatches = ["#4CA3FF", "#E5484D", "#30A46C", "#E59D1C", "#FFFFFF", "#111827"];
 
-    private readonly CaptureFrame _frame;
+    private readonly AppSettings _settings;
     private readonly Action<BitmapSource, string> _onPinRequested;
     private readonly Action<string>? _onSavedToFile;
-    private readonly string _preferredOcrLang;
     private readonly Func<string, string> _nextOutputPath;
-    private AnnotationTool _currentTool = AnnotationTool.Arrow;
-    private Button? _selectedToolBtn;
+    private readonly DispatcherTimer _toastTimer;
+
+    private string _activeDock = "Draw";
+    private AnnotationTool _activeDrawTool = AnnotationTool.Arrow;
+    private AnnotationTool _activeRedactTool = AnnotationTool.Redact; // Blackout recommended default!
     private double _zoom = 1.0;
-    private bool _ocrActive;
+    private bool _exportedOrSaved;
     private OcrExtractionResult? _lastOcr;
 
     public AnnotationEditorWindow(
         CaptureFrame frame,
         IReadOnlyList<AnnotationItem>? initialAnnotations,
-        string preferredOcrLang,
+        AppSettings settings,
         Func<string, string> nextOutputPath,
         Action<BitmapSource, string> onPinRequested,
         Action<string>? onSavedToFile = null)
     {
         InitializeComponent();
 
-        _frame = frame;
-        _preferredOcrLang = preferredOcrLang;
+        _settings = settings;
         _nextOutputPath = nextOutputPath;
         _onPinRequested = onPinRequested;
         _onSavedToFile = onSavedToFile;
 
-        EditorCanvas.SetBaseFrame(frame);
+        EditorCanvas.SetBaseFrame(frame, clearHistory: true);
         EditorCanvas.AttachInlineTextHost(CanvasHost);
+        EditorCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(settings.DefaultAnnotationColor, System.Windows.Media.Color.FromRgb(76, 163, 255));
+        EditorCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 42);
         CanvasHost.Width = frame.Width;
         CanvasHost.Height = frame.Height;
-        ImageMetaText.Text = $"{frame.Width} × {frame.Height} px";
+        UpdateMetaLabel();
 
         if (initialAnnotations is { Count: > 0 })
             EditorCanvas.LoadAnnotations(initialAnnotations);
 
-        EditorCanvas.StateChanged += UpdateUndoRedoButtons;
+        EditorCanvas.StateChanged += () =>
+        {
+            UpdateUndoRedoButtons();
+            UpdateMetaLabel();
+        };
+        EditorCanvas.CropRequested += rect =>
+        {
+            EditorCanvas.ApplyCrop(rect);
+            if (EditorCanvas.BaseFrame is { } f)
+            {
+                CanvasHost.Width = f.Width;
+                CanvasHost.Height = f.Height;
+            }
+            ShowToast("Cropped");
+            FitToViewport();
+        };
         EditorCanvas.OcrTextClicked += word =>
         {
             System.Windows.Clipboard.SetText(word);
-            StatusText.Text = $"Copied OCR word: \"{word}\"";
+            ShowToast($"Copied \"{word}\"");
         };
 
-        BuildSwatches();
-        SelectTool(AnnotationTool.Arrow);
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ConfirmToast.Visibility = Visibility.Collapsed;
+        };
+
         UpdateUndoRedoButtons();
+        SetDockMode("Draw");
 
         Loaded += (_, _) =>
         {
+            WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
             FitToViewport();
-            SpringAnimator.Shared.SpringPopIn((FrameworkElement)Content, 0.94, 18, 0, SpringConfig.Gentle);
+            SpringAnimator.Shared.SpringPopIn(ToolDock, 0.88, 12, 0, SpringConfig.FloatingToolbar);
         };
     }
 
-    private void BuildSwatches()
+    private void UpdateMetaLabel()
     {
-        ColorSwatches.Children.Clear();
-        foreach (string hex in SwatchHexes)
+        if (EditorCanvas.BaseFrame is not { } f) return;
+        string fmt = _settings.DefaultImageFormat.Equals("Jpeg", StringComparison.OrdinalIgnoreCase)
+            ? "JPEG (lossy q=100)"
+            : "PNG (lossless)";
+        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {fmt}";
+    }
+
+    private void OnDockClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+            SetDockMode(tag);
+    }
+
+    private void SetDockMode(string mode)
+    {
+        _activeDock = mode;
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var normal = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+
+        foreach (var btn in DockPanel.Children.OfType<Button>())
         {
-            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.Cyan);
+            bool active = string.Equals(btn.Tag as string, mode, StringComparison.OrdinalIgnoreCase);
+            btn.Background = active ? accentTint : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = active ? accent : normal;
+            if (btn.Content is TextBlock tb)
+            {
+                tb.Foreground = active ? accent : normal;
+                tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+            }
+        }
+
+        if (mode != "OCR")
+            EditorCanvas.SetOcrOverlay(_lastOcr, false);
+
+        InspectorTitle.Text = mode;
+        InspectorContent.Children.Clear();
+
+        switch (mode)
+        {
+            case "Select":
+                EditorCanvas.SetTool(AnnotationTool.Select);
+                AddHint("Click any annotation to select or drag it. Press Delete to remove.");
+                break;
+
+            case "Crop":
+                EditorCanvas.SetTool(AnnotationTool.Crop);
+                AddHint("Drag a rectangle directly on the canvas to crop cleanly at full native resolution.");
+                break;
+
+            case "Draw":
+                EditorCanvas.SetTool(_activeDrawTool);
+                AddOptionGrid(new (string Label, AnnotationTool Tool)[]
+                {
+                    ("Arrow", AnnotationTool.Arrow),
+                    ("Line", AnnotationTool.Line),
+                    ("Rectangle", AnnotationTool.Rectangle),
+                    ("Ellipse", AnnotationTool.Ellipse),
+                    ("Pen", AnnotationTool.Pen),
+                    ("Highlight", AnnotationTool.Highlighter),
+                    ("Step 1·2", AnnotationTool.StepBadge)
+                }, isDraw: true);
+                AddLabel("Colour");
+                AddColorSwatches();
+                AddLabel("Stroke width");
+                AddSlider(2, 18, EditorCanvas.Thickness, v => EditorCanvas.Thickness = v);
+                break;
+
+            case "Text":
+                EditorCanvas.SetTool(AnnotationTool.Text);
+                AddLabel("Colour");
+                AddColorSwatches();
+                AddLabel("Font size");
+                AddSlider(12, 48, EditorCanvas.FontSize, v => EditorCanvas.FontSize = v);
+                AddHint("Click anywhere on the screenshot to type inline. Press Enter to commit.");
+                break;
+
+            case "Redact":
+                EditorCanvas.SetTool(_activeRedactTool);
+                AddRedactCard("Blackout", "Recommended for secrets", AnnotationTool.Redact, isRecommended: true);
+                AddRedactCard("Blur", "Visual softening only", AnnotationTool.Blur, isRecommended: false);
+                AddRedactCard("Pixelate", "Mosaic block average", AnnotationTool.Pixelate, isRecommended: false);
+                if (_activeRedactTool is AnnotationTool.Blur or AnnotationTool.Pixelate)
+                {
+                    AddLabel(_activeRedactTool == AnnotationTool.Blur ? "Blur strength" : "Block size");
+                    AddSlider(6, 42, EditorCanvas.EffectIntensity, v => EditorCanvas.EffectIntensity = v);
+                }
+                AddHint("Tip: Always prefer Blackout for passwords, API tokens, and personal data. Redactions are permanently flattened into every export.");
+                break;
+
+            case "OCR":
+                _ = RunOcrInspectorAsync();
+                break;
+        }
+    }
+
+    private async Task RunOcrInspectorAsync()
+    {
+        AddHint("Scanning flattened image offline with Windows OCR...");
+        try
+        {
+            var flat = EditorCanvas.ExportFlattened(addBackdropFrame: false);
+            var ocrFrame = FrameBitmapBridge.FromBitmapSource(flat);
+            _lastOcr = await OcrService.RecognizeAsync(ocrFrame, _settings.PreferredOcrLanguage);
+            EditorCanvas.SetOcrOverlay(_lastOcr, true);
+
+            InspectorContent.Children.Clear();
+            if (string.IsNullOrWhiteSpace(_lastOcr.FullText))
+            {
+                AddHint("No readable text detected.\nTry cropping closer to the text or zooming in before extracting.");
+                return;
+            }
+
+            int words = _lastOcr.Lines.Sum(l => l.Words.Count);
+            AddLabel($"{words} words · {_lastOcr.LanguageTag}");
+            var tb = new TextBox
+            {
+                Text = _lastOcr.FullText,
+                Style = (Style)FindResource("StudioTextBox"),
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Height = 200,
+                FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+                FontSize = 11.5
+            };
+            InspectorContent.Children.Add(tb);
+
+            var copyBtn = new Button
+            {
+                Content = "Copy all text",
+                Style = (Style)FindResource("PrimaryButton"),
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            copyBtn.Click += (_, _) =>
+            {
+                System.Windows.Clipboard.SetText(tb.Text);
+                ShowToast("Copied OCR text");
+            };
+            InspectorContent.Children.Add(copyBtn);
+            AddHint("Click any highlighted word directly on the canvas to copy it.");
+        }
+        catch (Exception ex)
+        {
+            InspectorContent.Children.Clear();
+            AddHint($"OCR error: {ex.Message}");
+        }
+    }
+
+    private void AddRedactCard(string title, string subtitle, AnnotationTool tool, bool isRecommended)
+    {
+        bool active = _activeRedactTool == tool;
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 6),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Background = active ? (System.Windows.Media.Brush)FindResource("Brush.AccentTint") : (System.Windows.Media.Brush)FindResource("Brush.InputBg"),
+            BorderBrush = active ? (System.Windows.Media.Brush)FindResource("Brush.Accent") : (System.Windows.Media.Brush)FindResource("Brush.Border"),
+            BorderThickness = new Thickness(1)
+        };
+        var sp = new StackPanel();
+        var row = new Grid();
+        row.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 12,
+            Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary")
+        });
+        if (isRecommended)
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = "Recommended",
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (System.Windows.Media.Brush)FindResource("Brush.Accent"),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        sp.Children.Add(row);
+        sp.Children.Add(new TextBlock
+        {
+            Text = subtitle,
+            FontSize = 11,
+            Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextSecondary"),
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        card.Child = sp;
+        card.MouseLeftButtonDown += (_, _) =>
+        {
+            _activeRedactTool = tool;
+            EditorCanvas.SetTool(tool);
+            SetDockMode("Redact");
+        };
+        InspectorContent.Children.Add(card);
+    }
+
+    private void AddOptionGrid((string Label, AnnotationTool Tool)[] items, bool isDraw)
+    {
+        var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        foreach (var (label, tool) in items)
+        {
+            bool active = isDraw && _activeDrawTool == tool;
             var btn = new Button
             {
-                Width = 20,
-                Height = 20,
-                Margin = new Thickness(2.5, 0, 2.5, 0),
-                Background = new SolidColorBrush(col),
-                BorderBrush = col == EditorCanvas.StrokeColor ? System.Windows.Media.Brushes.White : new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
-                BorderThickness = new Thickness(col == EditorCanvas.StrokeColor ? 2.2 : 1),
+                Content = label,
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(10, 5, 10, 5),
+                Style = (Style)FindResource("GhostButton"),
+                Background = active ? (System.Windows.Media.Brush)FindResource("Brush.AccentTint") : (System.Windows.Media.Brush)FindResource("Brush.InputBg"),
+                BorderBrush = active ? (System.Windows.Media.Brush)FindResource("Brush.Accent") : (System.Windows.Media.Brush)FindResource("Brush.Border"),
+                Foreground = active ? (System.Windows.Media.Brush)FindResource("Brush.Accent") : (System.Windows.Media.Brush)FindResource("Brush.TextPrimary")
+            };
+            btn.Click += (_, _) =>
+            {
+                if (isDraw) _activeDrawTool = tool;
+                EditorCanvas.SetTool(tool);
+                SetDockMode("Draw");
+            };
+            wrap.Children.Add(btn);
+        }
+        InspectorContent.Children.Add(wrap);
+    }
+
+    private void AddColorSwatches()
+    {
+        var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        foreach (string hex in CalmSwatches)
+        {
+            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
+            bool active = col == EditorCanvas.StrokeColor;
+            var btn = new Button
+            {
+                Width = 22,
+                Height = 22,
+                Margin = new Thickness(0, 0, 8, 0),
                 Cursor = System.Windows.Input.Cursors.Hand,
-                Tag = col
+                Background = new SolidColorBrush(col),
+                BorderBrush = active ? System.Windows.Media.Brushes.White : (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
+                BorderThickness = new Thickness(active ? 2.5 : 1)
             };
             var tmpl = new ControlTemplate(typeof(Button));
             var bd = new FrameworkElementFactory(typeof(Border));
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
             bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
@@ -98,64 +355,53 @@ public partial class AnnotationEditorWindow : Window
             btn.Click += (_, _) =>
             {
                 EditorCanvas.StrokeColor = col;
-                foreach (Button b in ColorSwatches.Children.OfType<Button>())
-                {
-                    bool active = Equals(b.Tag, col);
-                    b.BorderBrush = active ? System.Windows.Media.Brushes.White : new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
-                    b.BorderThickness = new Thickness(active ? 2.2 : 1);
-                }
+                SetDockMode(_activeDock);
             };
-            SpringAnimator.Shared.AttachHoverSpring(btn, 1.18);
-            ColorSwatches.Children.Add(btn);
+            row.Children.Add(btn);
         }
+        InspectorContent.Children.Add(row);
     }
 
-    private void OnToolButtonClick(object sender, RoutedEventArgs e)
+    private void AddSlider(double min, double max, double current, Action<double> onChanged)
     {
-        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<AnnotationTool>(tag, out var tool))
-            SelectTool(tool);
+        var slider = new Slider { Minimum = min, Maximum = max, Value = current, Margin = new Thickness(0, 0, 0, 12) };
+        slider.ValueChanged += (_, e) => onChanged(e.NewValue);
+        InspectorContent.Children.Add(slider);
     }
 
-    private void SelectTool(AnnotationTool tool)
+    private void AddLabel(string text)
     {
-        _currentTool = tool;
-        EditorCanvas.SetTool(tool);
-        if (_ocrActive)
+        InspectorContent.Children.Add(new TextBlock
         {
-            _ocrActive = false;
-            EditorCanvas.SetOcrOverlay(_lastOcr, false);
-        }
-
-        if (_selectedToolBtn is not null)
-        {
-            _selectedToolBtn.Background = System.Windows.Media.Brushes.Transparent;
-            _selectedToolBtn.BorderBrush = System.Windows.Media.Brushes.Transparent;
-        }
-
-        _selectedToolBtn = ToolBarPanel.Children.OfType<Button>()
-            .FirstOrDefault(b => b.Tag is string t && t == tool.ToString());
-        if (_selectedToolBtn is not null)
-        {
-            _selectedToolBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 56, 189, 248));
-            _selectedToolBtn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
-        }
-
-        bool isEffect = tool is AnnotationTool.Blur or AnnotationTool.Pixelate;
-        SliderTitle.Text = isEffect ? (tool == AnnotationTool.Blur ? "Blur" : "Mosaic") : (tool == AnnotationTool.Text || tool == AnnotationTool.StepBadge ? "Font" : "Stroke");
-        ParamSlider.Minimum = isEffect ? 6 : (tool is AnnotationTool.Text or AnnotationTool.StepBadge ? 12 : 2);
-        ParamSlider.Maximum = isEffect ? 42 : (tool is AnnotationTool.Text or AnnotationTool.StepBadge ? 48 : 18);
-        ParamSlider.Value = isEffect ? EditorCanvas.EffectIntensity : (tool is AnnotationTool.Text or AnnotationTool.StepBadge ? EditorCanvas.FontSize : EditorCanvas.Thickness);
+            Text = text,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextSecondary"),
+            Margin = new Thickness(0, 0, 0, 6)
+        });
     }
 
-    private void OnParamSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void AddHint(string text)
     {
-        if (EditorCanvas is null) return;
-        if (_currentTool is AnnotationTool.Blur or AnnotationTool.Pixelate)
-            EditorCanvas.EffectIntensity = e.NewValue;
-        else if (_currentTool is AnnotationTool.Text or AnnotationTool.StepBadge)
-            EditorCanvas.FontSize = e.NewValue;
-        else
-            EditorCanvas.Thickness = e.NewValue;
+        InspectorContent.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 16,
+            Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextMuted"),
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+    }
+
+    private void ShowToast(string message)
+    {
+        ConfirmToastText.Text = message;
+        ConfirmToast.Visibility = Visibility.Visible;
+        SpringAnimator.Shared.SpringPopIn(ConfirmToast, 0.9, -8, 0, SpringConfig.Snappy);
+        StatusText.Text = message;
+        _toastTimer.Stop();
+        _toastTimer.Start();
     }
 
     private void OnBackdropToggle(object sender, RoutedEventArgs e)
@@ -166,11 +412,11 @@ public partial class AnnotationEditorWindow : Window
             StudioBackdropBorder.Padding = new Thickness(32);
             StudioBackdropBorder.CornerRadius = new CornerRadius(14);
             StudioBackdropBorder.Background = new LinearGradientBrush(
-                System.Windows.Media.Color.FromRgb(17, 24, 39),
-                System.Windows.Media.Color.FromRgb(30, 41, 82),
+                System.Windows.Media.Color.FromRgb(22, 27, 36),
+                System.Windows.Media.Color.FromRgb(34, 41, 56),
                 new System.Windows.Point(0, 0),
                 new System.Windows.Point(1, 1));
-            ImageClipBorder.CornerRadius = new CornerRadius(12);
+            ImageClipBorder.CornerRadius = new CornerRadius(10);
         }
         else
         {
@@ -181,81 +427,39 @@ public partial class AnnotationEditorWindow : Window
         }
     }
 
-    private async void OnOcrToggleClick(object sender, RoutedEventArgs e)
-    {
-        if (_ocrActive)
-        {
-            OnHideOcrClick(sender, e);
-            return;
-        }
-
-        OcrColumn.Width = new GridLength(300);
-        OcrDrawer.Visibility = Visibility.Visible;
-        OcrStatusText.Text = "Running Windows.Media.Ocr offline...";
-        try
-        {
-            var flat = EditorCanvas.ExportFlattened(addBackdropFrame: false);
-            var ocrFrame = FrameBitmapBridge.FromBitmapSource(flat);
-            _lastOcr = await OcrService.RecognizeAsync(ocrFrame, _preferredOcrLang);
-            _ocrActive = true;
-            EditorCanvas.SetOcrOverlay(_lastOcr, true);
-            OcrTextBox.Text = string.IsNullOrEmpty(_lastOcr.FullText) ? "(No text detected)" : _lastOcr.FullText;
-            int wordCount = _lastOcr.Lines.Sum(l => l.Words.Count);
-            OcrStatusText.Text = $"{wordCount} words  •  {_lastOcr.LanguageTag}  •  Click image words to copy";
-            StatusText.Text = $"OCR complete: {wordCount} words extracted.";
-        }
-        catch (Exception ex)
-        {
-            OcrStatusText.Text = $"OCR failed: {ex.Message}";
-        }
-    }
-
-    private void OnHideOcrClick(object sender, RoutedEventArgs e)
-    {
-        _ocrActive = false;
-        EditorCanvas.SetOcrOverlay(null, false);
-        OcrDrawer.Visibility = Visibility.Collapsed;
-        OcrColumn.Width = new GridLength(0);
-    }
-
-    private void OnCopyOcrTextClick(object sender, RoutedEventArgs e)
-    {
-        if (!string.IsNullOrEmpty(OcrTextBox.Text))
-        {
-            System.Windows.Clipboard.SetText(OcrTextBox.Text);
-            StatusText.Text = "Copied extracted OCR text to clipboard.";
-        }
-    }
-
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
         FrameBitmapBridge.CopyToClipboard(bmp);
-        StatusText.Text = "Copied annotated screenshot to clipboard!";
+        _exportedOrSaved = true;
+        ShowToast("Copied lossless PNG to clipboard");
     }
 
     private void OnPinClick(object sender, RoutedEventArgs e)
     {
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
-        _onPinRequested(bmp, $"Pin {_frame.Width}×{_frame.Height}");
-        StatusText.Text = "Pinned screenshot above other windows.";
+        _onPinRequested(bmp, $"Pin {bmp.PixelWidth}×{bmp.PixelHeight}");
+        _exportedOrSaved = true;
+        ShowToast("Pinned above windows");
     }
 
     private void OnSaveAsClick(object sender, RoutedEventArgs e)
     {
-        string defaultPath = _nextOutputPath("png");
+        string ext = _settings.DefaultImageExtension;
+        string defaultPath = _nextOutputPath(ext);
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             FileName = System.IO.Path.GetFileName(defaultPath),
             InitialDirectory = System.IO.Path.GetDirectoryName(defaultPath),
-            Filter = "PNG Image (*.png)|*.png|JPEG Image (*.jpg)|*.jpg"
+            Filter = "PNG Image - Lossless (*.png)|*.png|JPEG Image - Lossy q=100 (*.jpg)|*.jpg"
         };
         if (dlg.ShowDialog(this) != true) return;
 
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
         FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName);
+        _exportedOrSaved = true;
         _onSavedToFile?.Invoke(dlg.FileName);
-        StatusText.Text = $"Saved to {System.IO.Path.GetFileName(dlg.FileName)}";
+        ShowToast($"Saved {System.IO.Path.GetFileName(dlg.FileName)}");
     }
 
     private void OnUndoClick(object sender, RoutedEventArgs e) => EditorCanvas.Undo();
@@ -281,11 +485,10 @@ public partial class AnnotationEditorWindow : Window
 
     private void FitToViewport()
     {
-        double availW = Math.Max(300, CanvasScroller.ViewportWidth > 0 ? CanvasScroller.ViewportWidth - 88 : Width - 100);
-        double availH = Math.Max(200, CanvasScroller.ViewportHeight > 0 ? CanvasScroller.ViewportHeight - 88 : Height - 200);
-        double zx = availW / Math.Max(1, _frame.Width);
-        double zy = availH / Math.Max(1, _frame.Height);
-        SetZoom(Math.Min(1.0, Math.Min(zx, zy)));
+        if (EditorCanvas.BaseFrame is not { } f) return;
+        double availW = Math.Max(300, CanvasScroller.ViewportWidth > 0 ? CanvasScroller.ViewportWidth - 64 : Width - 340);
+        double availH = Math.Max(200, CanvasScroller.ViewportHeight > 0 ? CanvasScroller.ViewportHeight - 100 : Height - 200);
+        SetZoom(Math.Min(1.0, Math.Min(availW / Math.Max(1, f.Width), availH / Math.Max(1, f.Height))));
     }
 
     private void SetZoom(double newZoom)
@@ -296,6 +499,25 @@ public partial class AnnotationEditorWindow : Window
         bool exact1To1 = Math.Abs(_zoom - 1.0) < 0.001;
         RenderOptions.SetBitmapScalingMode(EditorCanvas, exact1To1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         ZoomText.Text = $"{Math.Round(_zoom * 100)}%";
+    }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_exportedOrSaved && EditorCanvas.IsDirty)
+        {
+            var choice = System.Windows.MessageBox.Show(
+                "You have unexported edits in ShotSense Studio. Copy to clipboard before closing?",
+                "ShotSense Studio",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+            if (choice == MessageBoxResult.Cancel)
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (choice == MessageBoxResult.Yes)
+                OnCopyClick(this, new RoutedEventArgs());
+        }
     }
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -313,18 +535,20 @@ public partial class AnnotationEditorWindow : Window
         switch (e.Key)
         {
             case Key.Delete: EditorCanvas.DeleteSelected(); break;
-            case Key.V: SelectTool(AnnotationTool.Select); break;
-            case Key.A: SelectTool(AnnotationTool.Arrow); break;
-            case Key.L: SelectTool(AnnotationTool.Line); break;
-            case Key.R: SelectTool(AnnotationTool.Rectangle); break;
-            case Key.E: SelectTool(AnnotationTool.Ellipse); break;
-            case Key.P: SelectTool(AnnotationTool.Pen); break;
-            case Key.H: SelectTool(AnnotationTool.Highlighter); break;
-            case Key.N: SelectTool(AnnotationTool.StepBadge); break;
-            case Key.T: SelectTool(AnnotationTool.Text); break;
-            case Key.B: SelectTool(AnnotationTool.Blur); break;
-            case Key.M: SelectTool(AnnotationTool.Pixelate); break;
-            case Key.D: SelectTool(AnnotationTool.Redact); break;
+            case Key.V: SetDockMode("Select"); break;
+            case Key.C: SetDockMode("Crop"); break;
+            case Key.A: _activeDrawTool = AnnotationTool.Arrow; SetDockMode("Draw"); break;
+            case Key.L: _activeDrawTool = AnnotationTool.Line; SetDockMode("Draw"); break;
+            case Key.R: _activeDrawTool = AnnotationTool.Rectangle; SetDockMode("Draw"); break;
+            case Key.E: _activeDrawTool = AnnotationTool.Ellipse; SetDockMode("Draw"); break;
+            case Key.P: _activeDrawTool = AnnotationTool.Pen; SetDockMode("Draw"); break;
+            case Key.H: _activeDrawTool = AnnotationTool.Highlighter; SetDockMode("Draw"); break;
+            case Key.N: _activeDrawTool = AnnotationTool.StepBadge; SetDockMode("Draw"); break;
+            case Key.T: SetDockMode("Text"); break;
+            case Key.D: _activeRedactTool = AnnotationTool.Redact; SetDockMode("Redact"); break;
+            case Key.B: _activeRedactTool = AnnotationTool.Blur; SetDockMode("Redact"); break;
+            case Key.M: _activeRedactTool = AnnotationTool.Pixelate; SetDockMode("Redact"); break;
+            case Key.O: SetDockMode("OCR"); break;
         }
     }
 
@@ -335,9 +559,7 @@ public partial class AnnotationEditorWindow : Window
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-
     private void OnMaximizeClick(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }

@@ -36,6 +36,13 @@ public sealed class SpringAnimator
         double initialVelocity = 0,
         Action? onSettled = null)
     {
+        if (ShotSense.App.Services.MotionPolicy.ShouldReduceMotion)
+        {
+            apply(to);
+            onSettled?.Invoke();
+            return;
+        }
+
         var solver = new SpringSolver(from, config ?? SpringConfig.FloatingToolbar);
         if (Math.Abs(initialVelocity) > 1e-6)
             solver.Impulse(initialVelocity);
@@ -202,6 +209,11 @@ public sealed class SpringTracker
 
     public void SetTarget(double target)
     {
+        if (ShotSense.App.Services.MotionPolicy.ShouldReduceMotion)
+        {
+            SnapTo(target);
+            return;
+        }
         _solver.SetTarget(target);
         _animator.RegisterChannel(_solver, _apply);
     }

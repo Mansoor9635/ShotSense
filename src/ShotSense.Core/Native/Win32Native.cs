@@ -10,6 +10,23 @@ public static class Win32Native
 
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWA_BORDER_COLOR = 34;
+    public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+
+    public const int DWMWCP_DEFAULT = 0;
+    public const int DWMWCP_DONOTROUND = 1;
+    public const int DWMWCP_ROUND = 2;
+    public const int DWMWCP_ROUNDSMALL = 3;
+
+    public const int DWMSBT_AUTO = 0;
+    public const int DWMSBT_NONE = 1;
+    public const int DWMSBT_MAINWINDOW = 2;       // Mica
+    public const int DWMSBT_TRANSIENTWINDOW = 3;  // Acrylic
+    public const int DWMSBT_TABBEDWINDOW = 4;     // Mica Alt
+
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
 
     public const uint WDA_NONE = 0x00000000;
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
@@ -274,11 +291,52 @@ public static class Win32Native
     [DllImport("user32.dll")]
     public static extern bool SetCursorPos(int x, int y);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromRect(ref RECT lprc, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetMonitorInfoW(nint hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("d3dcompiler_47.dll", CallingConvention = CallingConvention.StdCall)]
+    public static extern int D3DCompile(
+        [MarshalAs(UnmanagedType.LPStr)] string srcData,
+        nuint srcDataSize,
+        [MarshalAs(UnmanagedType.LPStr)] string? sourceName,
+        nint pDefines,
+        nint pInclude,
+        [MarshalAs(UnmanagedType.LPStr)] string entrypoint,
+        [MarshalAs(UnmanagedType.LPStr)] string target,
+        uint flags1,
+        uint flags2,
+        out nint ppCode,
+        out nint ppErrorMsgs);
 
     [DllImport("user32.dll")]
     public static extern bool PrintWindow(nint hwnd, nint hdcBlt, uint nFlags);

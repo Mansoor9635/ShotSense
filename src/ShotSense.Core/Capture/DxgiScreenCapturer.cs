@@ -81,8 +81,52 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 hr = DxgiNative.DXGIDevice_GetAdapter(dxgiDevice, out adapter);
                 if (hr < 0) { LastError = $"GetAdapter failed (0x{hr:X8})."; ReleaseResources(); return false; }
 
-                hr = DxgiNative.DXGIAdapter_EnumOutputs(adapter, (uint)outputIndex, out output);
-                if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                hr = DxgiNative.DXGIObject_GetParent(adapter, DxgiNative.IID_IDXGIFactory1, out nint factory1);
+                if (hr >= 0 && factory1 != 0)
+                {
+                    try
+                    {
+                        // Walk all adapters/outputs so hybrid AMD+NVIDIA laptops locate secondary dGPU monitors too
+                        int targetIdx = Math.Max(0, outputIndex);
+                        int seen = 0;
+                        bool found = false;
+                        for (uint aIdx = 0; aIdx < 8 && !found; aIdx++)
+                        {
+                            if (DxgiNative.DXGIFactory1_EnumAdapters1(factory1, aIdx, out nint candidateAdapter) < 0)
+                                break;
+                            try
+                            {
+                                for (uint oIdx = 0; oIdx < 8; oIdx++)
+                                {
+                                    if (DxgiNative.DXGIAdapter_EnumOutputs(candidateAdapter, oIdx, out nint candidateOutput) < 0)
+                                        break;
+                                    if (seen == targetIdx)
+                                    {
+                                        output = candidateOutput;
+                                        found = true;
+                                        break;
+                                    }
+                                    DxgiNative.SafeRelease(ref candidateOutput);
+                                    seen++;
+                                }
+                            }
+                            finally
+                            {
+                                DxgiNative.SafeRelease(ref candidateAdapter);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        DxgiNative.SafeRelease(ref factory1);
+                    }
+                }
+
+                if (output == 0)
+                {
+                    hr = DxgiNative.DXGIAdapter_EnumOutputs(adapter, (uint)outputIndex, out output);
+                    if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                }
 
                 hr = DxgiNative.DXGIOutput_GetDesc(output, out var outDesc);
                 if (hr < 0) { LastError = $"IDXGIOutput.GetDesc failed (0x{hr:X8})."; ReleaseResources(); return false; }
@@ -191,9 +235,12 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 return _lastFrame;
             }
 
-            if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST || hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
+            if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST ||
+                hr == DxgiNative.DXGI_ERROR_DEVICE_REMOVED ||
+                hr == DxgiNative.DXGI_ERROR_DEVICE_RESET ||
+                hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
             {
-                LastError = $"DXGI access lost (0x{hr:X8}); reinitializing.";
+                LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing.";
                 if (!TryInitialize()) return null;
                 hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out _, out desktopResource);
             }
@@ -216,6 +263,12 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
                 {
                     // Display resolution changed dynamically
+                    return null;
+                }
+                if (srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
+                {
+                    // HDR scRGB desktop — fall back cleanly to GDI tone-mapped capture instead of corrupted colors
+                    LastError = "HDR scRGB output detected; falling back to tone-mapped GDI capture.";
                     return null;
                 }
 

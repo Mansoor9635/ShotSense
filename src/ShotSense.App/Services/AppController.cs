@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using ShotSense.App.Rendering;
 using ShotSense.App.Windows;
 using ShotSense.Core.Capture;
@@ -15,18 +17,25 @@ using ShotSense.Core.Settings;
 namespace ShotSense.App.Services;
 
 /// <summary>
-/// Central application coordinator managing the System Tray icon, global Win32 hotkeys,
-/// DXGI/GDI screen capture orchestration, recent capture gallery, pins, recordings, and tools.
+/// Central application coordinator managing the themed WPF tray menu, rebindable Win32 hotkeys,
+/// off-UI DXGI/GDI screen capture (<150ms target), recovery buffer, pins, recordings, and tools.
 /// </summary>
 public sealed class AppController : IDisposable
 {
-    private const int HotkeyRegion = 9001;
-    private const int HotkeyWindow = 9002;
-    private const int HotkeyOcr = 9003;
-    private const int HotkeyRecord = 9004;
-    private const int HotkeyPicker = 9005;
-    private const int HotkeyRuler = 9006;
-    private const int HotkeyScroll = 9007;
+    private const int HotkeyBase = 9000;
+    private static readonly (int Id, string Key)[] HotkeyBindings =
+    [
+        (HotkeyBase + 1, "Region"),
+        (HotkeyBase + 2, "Window"),
+        (HotkeyBase + 3, "Ocr"),
+        (HotkeyBase + 4, "RecordMp4"),
+        (HotkeyBase + 5, "ColorPicker"),
+        (HotkeyBase + 6, "Ruler"),
+        (HotkeyBase + 7, "Scroll"),
+        (HotkeyBase + 8, "Fullscreen"),
+        (HotkeyBase + 9, "RecordGif"),
+        (HotkeyBase + 10, "TogglePinClickThrough")
+    ];
 
     private readonly AppSettings _settings;
     private readonly List<PinnedWindow> _pins = [];
@@ -44,14 +53,11 @@ public sealed class AppController : IDisposable
 
     public void Initialize(bool startMinimized)
     {
-        try
-        {
-            _backendProbe = new DxgiScreenCapturer();
-        }
-        catch
-        {
-            _backendProbe = null;
-        }
+        ThemeService.Apply(_settings);
+        SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+
+        try { _backendProbe = new DxgiScreenCapturer(); }
+        catch { _backendProbe = null; }
 
         _hub = new MainHubWindow(
             _settings,
@@ -60,62 +66,111 @@ public sealed class AppController : IDisposable
             CaptureFullScreen,
             OpenRuler,
             OpenColorPicker,
+            RestoreLastCapture,
             OpenRecentFile,
             PinRecentFile,
             CopyRecentFile,
             DeleteRecentFile,
-            () => _settings.Save());
+            () =>
+            {
+                _settings.Save();
+                ReRegisterHotkeys();
+                ApplyCaptureExclusionToAllWindows();
+            });
 
         InitTrayIcon();
-        RegisterGlobalHotkeys();
+        RegisterHotkeyHost();
+        ReRegisterHotkeys();
         LoadExistingRecentFiles();
 
         if (!startMinimized)
-        {
             _hub.Show();
-        }
         else
+            ShowBalloon("ShotSense is ready", $"Press {_settings.GetHotkey("Region")} to capture.");
+    }
+
+    private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Accessibility or UserPreferenceCategory.Color)
         {
-            ShowBalloon("ShotSense is ready", "Press Ctrl+Shift+S to capture, or click the tray icon.");
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => ThemeService.Apply(_settings));
         }
+    }
+
+    private void ApplyCaptureExclusionToAllWindows()
+    {
+        if (_hub is not null)
+            WindowBackdropService.SetExcludedFromCapture(_hub, _settings.ExcludeOwnUiFromCapture);
+        foreach (var pin in _pins)
+            WindowBackdropService.SetExcludedFromCapture(pin, _settings.ExcludeOwnUiFromCapture);
     }
 
     private void InitTrayIcon()
     {
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Open ShotSense Hub", null, (_, _) => ShowHub());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Region Capture   (Ctrl+Shift+S)", null, (_, _) => StartOverlayCapture(CaptureMode.Region));
-        menu.Items.Add("Window Capture   (Ctrl+Shift+W)", null, (_, _) => StartOverlayCapture(CaptureMode.Window));
-        menu.Items.Add("Full Screen", null, (_, _) => CaptureFullScreen());
-        menu.Items.Add("Scroll Capture   (Ctrl+Shift+L)", null, (_, _) => StartOverlayCapture(CaptureMode.ScrollRegion));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Record MP4       (Ctrl+Shift+R)", null, (_, _) => StartOverlayCapture(CaptureMode.RecordMp4));
-        menu.Items.Add("Record GIF", null, (_, _) => StartOverlayCapture(CaptureMode.RecordGif));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("OCR Text Snip    (Ctrl+Shift+O)", null, (_, _) => StartOverlayCapture(CaptureMode.Ocr));
-        menu.Items.Add("Pixel Ruler      (Ctrl+Shift+M)", null, (_, _) => OpenRuler());
-        menu.Items.Add("Color Picker     (Ctrl+Shift+C)", null, (_, _) => OpenColorPicker());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Close All Pins", null, (_, _) => CloseAllPins());
-        menu.Items.Add("Open Captures Folder", null, (_, _) =>
-        {
-            Directory.CreateDirectory(_settings.SaveFolder);
-            Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
-        });
-        menu.Items.Add("Exit ShotSense", null, (_, _) => System.Windows.Application.Current.Shutdown());
-
         _trayIcon = new NotifyIcon
         {
             Icon = FrameBitmapBridge.LoadAppIcon(),
-            Text = "ShotSense — Screenshot & Screen Toolkit",
-            ContextMenuStrip = menu,
+            Text = "ShotSense — Capture, Edit & Record",
             Visible = true
         };
         _trayIcon.DoubleClick += (_, _) => ShowHub();
+        _trayIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right)
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(ShowThemedTrayMenu);
+        };
     }
 
-    private void RegisterGlobalHotkeys()
+    /// <summary>
+    /// Displays a custom Liquid Glass WPF ContextMenu styled with ShotSense's active Light/Dark theme
+    /// (replaces the unstyled WinForms ContextMenuStrip).
+    /// </summary>
+    private void ShowThemedTrayMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu();
+        menu.Items.Add(MakeTrayItem("Open ShotSense", null, ShowHub));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeTrayItem("Region Capture", _settings.GetHotkey("Region"), () => StartOverlayCapture(CaptureMode.Region)));
+        menu.Items.Add(MakeTrayItem("Window Capture", _settings.GetHotkey("Window"), () => StartOverlayCapture(CaptureMode.Window)));
+        menu.Items.Add(MakeTrayItem("Full Screen", _settings.GetHotkey("Fullscreen"), CaptureFullScreen));
+        menu.Items.Add(MakeTrayItem("Scroll Capture", _settings.GetHotkey("Scroll"), () => StartOverlayCapture(CaptureMode.ScrollRegion)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeTrayItem("Record MP4 (lossy)", _settings.GetHotkey("RecordMp4"), () => StartOverlayCapture(CaptureMode.RecordMp4)));
+        menu.Items.Add(MakeTrayItem("Record GIF (lossy)", _settings.GetHotkey("RecordGif"), () => StartOverlayCapture(CaptureMode.RecordGif)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeTrayItem("OCR Text Snip", _settings.GetHotkey("Ocr"), () => StartOverlayCapture(CaptureMode.Ocr)));
+        menu.Items.Add(MakeTrayItem("Ruler & Caliper", _settings.GetHotkey("Ruler"), OpenRuler));
+        menu.Items.Add(MakeTrayItem("Colour Picker", _settings.GetHotkey("ColorPicker"), OpenColorPicker));
+        menu.Items.Add(new Separator());
+        if (CaptureRecoveryStore.HasRecoverableCapture)
+            menu.Items.Add(MakeTrayItem("Restore Last Capture", null, RestoreLastCapture));
+        if (_pins.Any(p => p.IsClickThrough))
+            menu.Items.Add(MakeTrayItem("Unlock Click-Through Pins", _settings.GetHotkey("TogglePinClickThrough"), UnlockAllClickThroughPins));
+        menu.Items.Add(MakeTrayItem("Close All Pins", null, CloseAllPins));
+        menu.Items.Add(MakeTrayItem("Open Captures Folder", null, () =>
+        {
+            Directory.CreateDirectory(_settings.SaveFolder);
+            Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
+        }));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeTrayItem("Exit ShotSense", null, () => System.Windows.Application.Current.Shutdown()));
+
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    private static System.Windows.Controls.MenuItem MakeTrayItem(string header, string? gesture, Action onClick)
+    {
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Header = header,
+            InputGestureText = gesture ?? string.Empty
+        };
+        item.Click += (_, _) => onClick();
+        return item;
+    }
+
+    private void RegisterHotkeyHost()
     {
         var parameters = new HwndSourceParameters("ShotSenseHotkeyHost")
         {
@@ -125,17 +180,21 @@ public sealed class AppController : IDisposable
         };
         _hotkeyHost = new HwndSource(parameters);
         _hotkeyHost.AddHook(HotkeyWndProc);
+    }
 
+    private void ReRegisterHotkeys()
+    {
+        if (_hotkeyHost is null) return;
         nint hwnd = _hotkeyHost.Handle;
-        uint mods = Win32Native.MOD_CONTROL | Win32Native.MOD_SHIFT | Win32Native.MOD_NOREPEAT;
 
-        Win32Native.RegisterHotKey(hwnd, HotkeyRegion, mods, (uint)Keys.S);
-        Win32Native.RegisterHotKey(hwnd, HotkeyWindow, mods, (uint)Keys.W);
-        Win32Native.RegisterHotKey(hwnd, HotkeyOcr, mods, (uint)Keys.O);
-        Win32Native.RegisterHotKey(hwnd, HotkeyRecord, mods, (uint)Keys.R);
-        Win32Native.RegisterHotKey(hwnd, HotkeyPicker, mods, (uint)Keys.C);
-        Win32Native.RegisterHotKey(hwnd, HotkeyRuler, mods, (uint)Keys.M);
-        Win32Native.RegisterHotKey(hwnd, HotkeyScroll, mods, (uint)Keys.L);
+        foreach (var (id, _) in HotkeyBindings)
+            Win32Native.UnregisterHotKey(hwnd, id);
+
+        foreach (var (id, key) in HotkeyBindings)
+        {
+            if (DisplayTopology.TryParseHotkey(_settings.GetHotkey(key), out uint mods, out uint vk))
+                Win32Native.RegisterHotKey(hwnd, id, mods, vk);
+        }
     }
 
     private nint HotkeyWndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -143,55 +202,87 @@ public sealed class AppController : IDisposable
         if (msg == Win32Native.WM_HOTKEY)
         {
             handled = true;
-            switch (wParam.ToInt32())
+            int id = wParam.ToInt32();
+            switch (id - HotkeyBase)
             {
-                case HotkeyRegion: StartOverlayCapture(CaptureMode.Region); break;
-                case HotkeyWindow: StartOverlayCapture(CaptureMode.Window); break;
-                case HotkeyOcr: StartOverlayCapture(CaptureMode.Ocr); break;
-                case HotkeyRecord: StartOverlayCapture(CaptureMode.RecordMp4); break;
-                case HotkeyPicker: OpenColorPicker(); break;
-                case HotkeyRuler: OpenRuler(); break;
-                case HotkeyScroll: StartOverlayCapture(CaptureMode.ScrollRegion); break;
+                case 1: StartOverlayCapture(CaptureMode.Region); break;
+                case 2: StartOverlayCapture(CaptureMode.Window); break;
+                case 3: StartOverlayCapture(CaptureMode.Ocr); break;
+                case 4: StartOverlayCapture(CaptureMode.RecordMp4); break;
+                case 5: OpenColorPicker(); break;
+                case 6: OpenRuler(); break;
+                case 7: StartOverlayCapture(CaptureMode.ScrollRegion); break;
+                case 8: CaptureFullScreen(); break;
+                case 9: StartOverlayCapture(CaptureMode.RecordGif); break;
+                case 10: UnlockAllClickThroughPins(); break;
             }
         }
         return 0;
     }
 
+    private void UnlockAllClickThroughPins()
+    {
+        int count = 0;
+        foreach (var pin in _pins)
+        {
+            if (pin.IsClickThrough)
+            {
+                pin.SetClickThrough(false);
+                count++;
+            }
+        }
+        if (count > 0)
+            ShowBalloon("Pins unlocked", $"Restored interaction on {count} pinned capture(s).");
+    }
+
     private void ShowHub()
     {
         if (_hub is null) return;
+        _hub.RefreshRecoveryBanner();
         _hub.Show();
         if (_hub.WindowState == WindowState.Minimized)
             _hub.WindowState = WindowState.Normal;
         _hub.Activate();
     }
 
+    /// <summary>
+    /// Fast <150ms target desktop snapshot: hides hub synchronously, flushes DWM once (~8-16ms instead of 140ms),
+    /// and captures + enumerates windows off the UI thread!
+    /// </summary>
     private async Task PrepareDesktopSnapshotAsync(Action<CaptureFrame, Win32Native.RECT, IReadOnlyList<WindowTarget>> onReady)
     {
         if (_captureInProgress) return;
         _captureInProgress = true;
 
         bool hubWasVisible = _hub?.IsVisible == true;
+        nint hubHwnd = _hub is null ? 0 : new WindowInteropHelper(_hub).Handle;
         if (hubWasVisible) _hub!.Hide();
 
         try
         {
-            int delayMs = Math.Max(140, _settings.CaptureDelaySeconds * 1000);
-            await Task.Delay(delayMs);
+            if (_settings.CaptureDelaySeconds > 0)
+                await Task.Delay(_settings.CaptureDelaySeconds * 1000);
+            else
+                Win32Native.DwmFlush(); // single vsync (~8-16ms) instead of old 140ms sleep!
 
-            var virtualBounds = Win32Native.GetVirtualScreenBounds();
-            var windows = WindowEnumerator.EnumerateVisibleWindows(_hub is null ? null : new WindowInteropHelper(_hub).Handle);
-            // Prefer raw GPU-native DXGI Desktop Duplication for maximum lossless quality (falls back seamlessly to GDI for multi-monitor/RDP)
-            var frame = _backendProbe is not null
-                ? _backendProbe.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height, includeCursor: false, timeoutMs: 120)
-                : GdiScreenCapturer.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height);
-            onReady(frame, virtualBounds, windows);
+            var captured = await Task.Run(() =>
+            {
+                var virtualBounds = Win32Native.GetVirtualScreenBounds();
+                var windows = WindowEnumerator.EnumerateVisibleWindows(hubHwnd == 0 ? null : hubHwnd);
+                var frame = _backendProbe is not null
+                    ? _backendProbe.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height, includeCursor: false, timeoutMs: 80)
+                    : GdiScreenCapturer.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height);
+                return (frame, virtualBounds, windows);
+            });
+
+            onReady(captured.frame, captured.virtualBounds, captured.windows);
         }
         finally
         {
             _captureInProgress = false;
             if (hubWasVisible && _hub is not null)
             {
+                _hub.RefreshRecoveryBanner();
                 _hub.Show();
                 _hub.Activate();
             }
@@ -203,57 +294,51 @@ public sealed class AppController : IDisposable
         if (_captureInProgress) return;
         await PrepareDesktopSnapshotAsync((frame, bounds, windows) =>
         {
-            var overlay = new CaptureOverlayWindow(
-                frame,
-                bounds,
-                windows,
-                mode,
-                _settings.ShowFloatingToolbar,
-                _settings.DefaultAnnotationColor);
-
+            var overlay = new CaptureOverlayWindow(frame, bounds, windows, mode, _settings);
             if (overlay.ShowDialog() != true || overlay.Result is null)
                 return;
 
             var res = overlay.Result;
+            if (res.Action == "Full")
+            {
+                HandleFullCapture(res.Frame, res.FlattenedBitmap);
+                return;
+            }
+
             switch (mode)
             {
                 case CaptureMode.Ocr:
                     _ = RunOcrAndShowAsync(res.Frame);
                     return;
-
                 case CaptureMode.ScrollRegion:
-                    var scrollHud = new ScrollCaptureHudWindow(res.ScreenRect, res.Frame, stitched =>
+                    var scrollHud = new ScrollCaptureHudWindow(res.ScreenRect, res.Frame, _settings, stitched =>
                     {
                         OpenStudioEditor(stitched, null);
                     });
                     scrollHud.Show();
                     return;
-
                 case CaptureMode.RecordMp4:
                     StartRecording(res.ScreenRect, RecordingFormat.Mp4);
                     return;
-
                 case CaptureMode.RecordGif:
                     StartRecording(res.ScreenRect, RecordingFormat.Gif);
                     return;
             }
 
-            // Handle post-capture action chosen on the Spring-Animated Floating Toolbar
             switch (res.Action)
             {
                 case "Copy":
                     FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
-                    string autoPath = SaveCaptureAndRecord(res.FlattenedBitmap, "Shot");
-                    ShowBalloon("Copied to clipboard", $"Saved {Path.GetFileName(autoPath)}");
-                    _hub?.SetStatus($"Copied & saved {Path.GetFileName(autoPath)}");
+                    if (_settings.CopyAutoSaves)
+                        _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot");
+                    else
+                        _hub?.SetStatus("Copied lossless PNG to clipboard");
                     break;
 
                 case "Save":
-                    string savedPath = SaveCaptureAndRecord(res.FlattenedBitmap, "Shot");
                     if (_settings.AutoCopyToClipboard)
                         FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
-                    ShowBalloon("Screenshot saved", Path.GetFileName(savedPath));
-                    _hub?.SetStatus($"Saved {Path.GetFileName(savedPath)}");
+                    _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot");
                     break;
 
                 case "Pin":
@@ -279,13 +364,27 @@ public sealed class AppController : IDisposable
         if (_captureInProgress) return;
         await PrepareDesktopSnapshotAsync((frame, _, _) =>
         {
-            var bmp = FrameBitmapBridge.ToBitmapSource(frame);
-            if (_settings.AutoCopyToClipboard)
-                FrameBitmapBridge.CopyToClipboard(bmp);
-            string path = SaveCaptureAndRecord(bmp, "Full");
-            ShowBalloon("Full screen captured", $"Saved & copied {Path.GetFileName(path)}");
-            _hub?.SetStatus($"Captured full screen ({frame.Width}×{frame.Height}) → {Path.GetFileName(path)}");
+            CaptureRecoveryStore.SaveAsync(frame, $"Full {frame.Width}x{frame.Height}");
+            HandleFullCapture(frame, FrameBitmapBridge.ToBitmapSource(frame));
         });
+    }
+
+    private void HandleFullCapture(CaptureFrame frame, BitmapSource bmp)
+    {
+        if (_settings.AutoCopyToClipboard)
+            FrameBitmapBridge.CopyToClipboard(bmp);
+        _ = SaveCaptureAsync(bmp, "Full");
+        ShowBalloon("Full screen captured", $"{frame.Width}×{frame.Height} px");
+    }
+
+    private void RestoreLastCapture()
+    {
+        if (CaptureRecoveryStore.TryLoadLast() is not { } rec)
+        {
+            ShowBalloon("Nothing to restore", "No recent capture recovery snapshot was found.");
+            return;
+        }
+        OpenStudioEditor(rec.Frame, null);
     }
 
     public async void OpenRuler()
@@ -310,7 +409,7 @@ public sealed class AppController : IDisposable
             });
             if (picker.ShowDialog() == true && !string.IsNullOrEmpty(picker.PickedFormattedColor))
             {
-                ShowBalloon("Color copied", picker.PickedFormattedColor);
+                ShowBalloon("Colour copied", picker.PickedFormattedColor);
                 _hub?.SetStatus($"Picked & copied {picker.PickedFormattedColor}");
             }
         });
@@ -335,15 +434,13 @@ public sealed class AppController : IDisposable
         var hud = new RecordingHudWindow(
             recorder,
             rect,
+            _settings,
             savedPath =>
             {
                 AddRecentEntry(savedPath, ext.ToUpperInvariant(), null);
-                ShowBalloon($"{ext.ToUpperInvariant()} recording saved", Path.GetFileName(savedPath));
-                _hub?.SetStatus($"Saved recording: {Path.GetFileName(savedPath)}");
-                try
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true });
-                }
+                ShowBalloon($"{ext.ToUpperInvariant()} saved (lossy)", Path.GetFileName(savedPath));
+                _hub?.SetStatus($"Saved {ext.ToUpperInvariant()}: {Path.GetFileName(savedPath)}");
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true }); }
                 catch { }
             },
             () => _hub?.SetStatus("Recording discarded."));
@@ -357,7 +454,7 @@ public sealed class AppController : IDisposable
         {
             _hub?.SetStatus("Running offline OCR...");
             var result = await OcrService.RecognizeAsync(frame, _settings.PreferredOcrLanguage);
-            var win = new OcrResultWindow(frame, result, f => OpenStudioEditor(f, null));
+            var win = new OcrResultWindow(frame, result, _settings, f => OpenStudioEditor(f, null));
             win.Show();
             _hub?.SetStatus($"OCR extracted {result.Lines.Sum(l => l.Words.Count)} words.");
         }
@@ -372,13 +469,14 @@ public sealed class AppController : IDisposable
         var editor = new AnnotationEditorWindow(
             frame,
             initial,
-            _settings.PreferredOcrLanguage,
+            _settings,
             ext => _settings.NextOutputPath("Shot", ext),
             PinBitmap,
             savedPath =>
             {
                 var thumb = MakeThumbnailFromPath(savedPath);
-                AddRecentEntry(savedPath, "PNG", thumb);
+                string kind = Path.GetExtension(savedPath).TrimStart('.').ToUpperInvariant();
+                AddRecentEntry(savedPath, kind == "JPEG" ? "JPG" : kind, thumb);
             });
         editor.Show();
         editor.Activate();
@@ -389,6 +487,7 @@ public sealed class AppController : IDisposable
         var pin = new PinnedWindow(
             bitmap,
             title,
+            _settings,
             ext => _settings.NextOutputPath("Pin", ext),
             bmp => OpenStudioEditor(FrameBitmapBridge.FromBitmapSource(bmp), null),
             bmp => _ = RunOcrAndShowAsync(FrameBitmapBridge.FromBitmapSource(bmp)),
@@ -406,13 +505,19 @@ public sealed class AppController : IDisposable
         _pins.Clear();
     }
 
-    private string SaveCaptureAndRecord(BitmapSource bitmap, string prefix)
+    /// <summary>
+    /// Encodes & saves screenshots off the UI thread so Copy / Save stay instant.
+    /// </summary>
+    private async Task SaveCaptureAsync(BitmapSource bitmap, string prefix)
     {
-        string path = _settings.NextOutputPath(prefix, "png");
-        FrameBitmapBridge.SavePng(bitmap, path);
+        string ext = _settings.DefaultImageExtension;
+        string path = _settings.NextOutputPath(prefix, ext);
         var thumb = MakeThumbnail(bitmap);
-        AddRecentEntry(path, "PNG", thumb);
-        return path;
+        string kind = ext.Equals("jpg", StringComparison.OrdinalIgnoreCase) ? "JPG" : "PNG";
+
+        await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path));
+        AddRecentEntry(path, kind, thumb);
+        _hub?.SetStatus($"Saved {Path.GetFileName(path)}");
     }
 
     private void LoadExistingRecentFiles()
@@ -434,10 +539,7 @@ public sealed class AppController : IDisposable
             }
             _hub?.RefreshRecentStrip(_recent);
         }
-        catch
-        {
-            // Ignore unreadable recent directory
-        }
+        catch { }
     }
 
     private void AddRecentEntry(string path, string kind, BitmapSource? thumb)
@@ -468,8 +570,7 @@ public sealed class AppController : IDisposable
     private void PinRecentFile(string path)
     {
         var bmp = LoadBitmapUnlocked(path);
-        if (bmp is not null)
-            PinBitmap(bmp, Path.GetFileName(path));
+        if (bmp is not null) PinBitmap(bmp, Path.GetFileName(path));
     }
 
     private void CopyRecentFile(string path)
@@ -484,11 +585,7 @@ public sealed class AppController : IDisposable
 
     private void DeleteRecentFile(string path)
     {
-        try
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-        catch { }
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
         _recent.RemoveAll(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase));
         _hub?.RefreshRecentStrip(_recent);
     }
@@ -505,10 +602,7 @@ public sealed class AppController : IDisposable
             bi.Freeze();
             return bi;
         }
-        catch
-        {
-            return null;
-        }
+        catch { return null; }
     }
 
     private static BitmapSource? MakeThumbnailFromPath(string path)
@@ -524,10 +618,7 @@ public sealed class AppController : IDisposable
             bi.Freeze();
             return bi;
         }
-        catch
-        {
-            return null;
-        }
+        catch { return null; }
     }
 
     private static BitmapSource MakeThumbnail(BitmapSource source)
@@ -539,17 +630,16 @@ public sealed class AppController : IDisposable
         return tb;
     }
 
-    private void ShowBalloon(string title, string text)
-    {
-        _trayIcon?.ShowBalloonTip(2000, title, text, ToolTipIcon.None);
-    }
+    private void ShowBalloon(string title, string text) =>
+        _trayIcon?.ShowBalloonTip(1800, title, text, ToolTipIcon.None);
 
     public void Dispose()
     {
+        SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
         if (_hotkeyHost is not null)
         {
             nint hwnd = _hotkeyHost.Handle;
-            for (int id = HotkeyRegion; id <= HotkeyScroll; id++)
+            foreach (var (id, _) in HotkeyBindings)
                 Win32Native.UnregisterHotKey(hwnd, id);
             _hotkeyHost.RemoveHook(HotkeyWndProc);
             _hotkeyHost.Dispose();

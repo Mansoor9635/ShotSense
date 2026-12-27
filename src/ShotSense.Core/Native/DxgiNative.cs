@@ -20,15 +20,19 @@ public static unsafe class DxgiNative
     public const int D3D11_USAGE_STAGING = 3;
     public const uint D3D11_CPU_ACCESS_READ = 0x20000;
     public const int D3D11_MAP_READ = 1;
+    public const int DXGI_FORMAT_R16G16B16A16_FLOAT = 10;
     public const int DXGI_FORMAT_B8G8R8A8_UNORM = 87;
 
     public const int DXGI_ERROR_NOT_FOUND = unchecked((int)0x887A0002);
     public const int DXGI_ERROR_WAIT_TIMEOUT = unchecked((int)0x887A0027);
     public const int DXGI_ERROR_ACCESS_LOST = unchecked((int)0x887A0026);
+    public const int DXGI_ERROR_DEVICE_REMOVED = unchecked((int)0x887A0005);
+    public const int DXGI_ERROR_DEVICE_RESET = unchecked((int)0x887A0007);
     public const int DXGI_ERROR_INVALID_CALL = unchecked((int)0x887A0001);
     public const int DXGI_ERROR_UNSUPPORTED = unchecked((int)0x887A0004);
 
     public static readonly Guid IID_IDXGIDevice = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+    public static readonly Guid IID_IDXGIFactory1 = new("770aae78-f26f-4dba-a829-253c83d1b387");
     public static readonly Guid IID_IDXGIOutput1 = new("00cddea8-939b-4b83-a340-a685226666cc");
     public static readonly Guid IID_ID3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
 
@@ -237,7 +241,27 @@ public static unsafe class DxgiNative
     }
 
     // IDXGIAdapter vtable slots (IUnknown: 0..2, IDXGIObject: 3..6)
-    // 7: EnumOutputs
+    // 6: GetParent, 7: EnumOutputs
+    public static int DXGIObject_GetParent(nint dxgiObj, in Guid iid, out nint parent)
+    {
+        Guid local = iid;
+        var fn = (delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)GetVtbl(dxgiObj)[6];
+        nint outPtr = 0;
+        int hr = fn(dxgiObj, &local, &outPtr);
+        parent = outPtr;
+        return hr;
+    }
+
+    public static int DXGIFactory1_EnumAdapters1(nint factory1, uint adapterIndex, out nint adapter1)
+    {
+        // IDXGIFactory: 7 EnumAdapters; IDXGIFactory1: 12 EnumAdapters1
+        var fn = (delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)GetVtbl(factory1)[12];
+        nint outPtr = 0;
+        int hr = fn(factory1, adapterIndex, &outPtr);
+        adapter1 = outPtr;
+        return hr;
+    }
+
     public static int DXGIAdapter_EnumOutputs(nint adapter, uint outputIndex, out nint output)
     {
         var fn = (delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)GetVtbl(adapter)[7];
