@@ -8,15 +8,15 @@ A self-contained, Liquid Glass Windows 10/11 replacement for the basic Windows S
 
 ## Download
 
-- **[Download ShotSense v1.0.3 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.3/ShotSense-Setup-1.0.3.exe)** — `86.16 MB` · self-contained Inno Setup installer (no extra prerequisites)
+- **[Download ShotSense v1.0.4 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.4/ShotSense-Setup-1.0.4.exe)** — `86.21 MB` · self-contained Inno Setup installer (no extra prerequisites)
 - **[All Releases / Latest](https://github.com/Mansoor9635/ShotSense/releases/latest)**
-- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.3/ShotSense-Setup-1.0.3.exe.sha256):** `61f2a35982d8e4be6c04e900405b2fdad4ebd7b46e727119b9be88510f15963c`
+- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.4/ShotSense-Setup-1.0.4.exe.sha256):** `e2a84c8cb818b6d9abaaab5363acfd91494c3da657724b02b30ff330aae3e61e`
 
 ---
 
 ## Distribution & In-App Updates
 
-ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.3.exe` via Inno Setup 6) — no separate portable build is maintained.
+ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.4.exe` via Inno Setup 6) — no separate portable build is maintained.
 
 - **Built-in updater:** Checks GitHub Releases (`Mansoor9635/ShotSense`), downloads the verified Inno Setup installer, validates its PE signature and **SHA-256** checksum, and upgrades in place automatically.
 - **No extra prerequisites:** Bundles the self-contained ReadyToRun .NET 8 x64 runtime, native `d3dcompiler_47.dll` HLSL shader compiler, `Segoe UI Variable`, and `Segoe Fluent Icons`.
@@ -38,7 +38,10 @@ ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-
 | **Pinned Captures** | Always-on-top pins with drag-corner resize, wheel zoom, opacity slider (`Ctrl+Wheel`), **click-through toggle** (unlock via `Ctrl+Alt+Shift+P` or tray menu), and `WDA_EXCLUDEFROMCAPTURE` |
 | **Recording (lossy MP4 / GIF)** | 3-2-1 countdown, compact Acrylic HUD (`WDA_EXCLUDEFROMCAPTURE`), native **Media Foundation H.264 MP4** (High Profile + best-effort `ICodecAPI` quality tuning), pure C# **GIF89a** (Octree depth 8 + exact 24-bit cache + 64-bit dirty-rect diffing + LZW), Pause/Stop, and progress indicator |
 | **Ruler, Caliper & Colour Inspector** | Theme-synced H/V ruler + free-angle caliper with `Alt` edge snapping; 15× Colour Picker with HEX/RGB/HSL, **WCAG AA/AAA pass/fail badges**, and clickable swatch history |
-| **Capture Recovery & 5s Delete Undo** | Local recovery snapshot + staged delete undo with a **live 5-second countdown bar** that auto-dismisses at `0s` and permanently deletes staged files on expiry |
+| **Live Quick Screen Menu & Floating Orb** | Summon a frosted Liquid Glass popup menu right over any live app (`Ctrl+Alt+Shift+Q` or draggable floating orb) to capture, record, OCR, measure, pick colours, or open any file without opening the Hub (`WDA_EXCLUDEFROMCAPTURE`) |
+| **Open Any External File** | Open `.png`, `.jpg`, `.bmp`, `.tif`, `.webp`, `.ico`, `.gif`, and `.mp4` via **Open File**, **Drag & Drop**, **`Ctrl+O`**, Quick Menu, tray, or CLI — works identically to ShotSense captures in Studio & Recent |
+| **3D Studio UI & Next-Gen Motion** | Rotating hardware-accelerated WPF **`Viewport3D` prism** hero, scaled `54×54`/`46×46` dimensional icon badges, cursor-tracking 3D tile tilt, sliding tab indicator, and staggered spring cascades (Reduced Motion respected) |
+| **Capture Recovery & Delete Undo** | 5-second countdown **Restore** banner appears **strictly after deleting a file** (staged safely and purged permanently at `0s`) |
 
 ---
 
@@ -58,6 +61,7 @@ Uses `Ctrl+Alt+Shift` chords to avoid clashes with Windows Snipping Tool (`Win+S
 | `Ctrl+Alt+Shift+C` | Colour Picker & WCAG Inspector |
 | `Ctrl+Alt+Shift+M` | Pixel Ruler & Caliper |
 | `Ctrl+Alt+Shift+P` | Unlock Click-Through Pins |
+| `Ctrl+Alt+Shift+Q` | Live Quick Screen Menu (popup at cursor) |
 
 ---
 
@@ -67,6 +71,6 @@ Uses `Ctrl+Alt+Shift` chords to avoid clashes with Windows Snipping Tool (`Win+S
 # Run full unit & native integration test suite
 dotnet test ShotSense.sln -c Release
 
-# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.3.exe + .sha256)
+# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.4.exe + .sha256)
 .\installer\build-installer.ps1
 ```
