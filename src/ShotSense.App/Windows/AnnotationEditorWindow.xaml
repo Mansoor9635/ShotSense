@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:rendering="clr-namespace:ShotSense.App.Rendering"
         Title="ShotSense Studio"
-        Width="1120" Height="740" MinWidth="780" MinHeight="520"
+        Width="1200" Height="780" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         Background="{DynamicResource Brush.WindowMica}"

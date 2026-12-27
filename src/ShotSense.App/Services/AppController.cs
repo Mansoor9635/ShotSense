@@ -39,6 +39,7 @@ public sealed class AppController : IDisposable
     ];
 
     private readonly AppSettings _settings;
+    private readonly ToastService _toasts;
     private readonly List<PinnedWindow> _pins = [];
     private readonly List<RecentCaptureEntry> _recent = [];
     private DxgiScreenCapturer? _backendProbe;
@@ -50,6 +51,7 @@ public sealed class AppController : IDisposable
     public AppController()
     {
         _settings = AppSettings.Load();
+        _toasts = new ToastService(_settings);
     }
 
     public void Initialize(bool startMinimized)
@@ -79,6 +81,7 @@ public sealed class AppController : IDisposable
                 _settings.Save();
                 ReRegisterHotkeys();
                 ApplyCaptureExclusionToAllWindows();
+                _toasts.Show("Preferences saved", "Settings and global shortcuts updated.");
             });
 
         InitTrayIcon();
@@ -95,7 +98,7 @@ public sealed class AppController : IDisposable
         if (!startMinimized)
             _hub.Show();
         else
-            ShowBalloon("ShotSense is ready", $"Press {_settings.GetHotkey("Region")} to capture.");
+            _toasts.Show("ShotSense is ready", $"Press {_settings.GetHotkey("Region")} to capture.", ToastKind.Info);
     }
 
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -213,13 +216,19 @@ public sealed class AppController : IDisposable
         }
 
         if (conflicts.Count > 0)
-            _hub?.SetStatus($"Shortcut clash: {string.Join(", ", conflicts)}");
+        {
+            string msg = $"Shortcut clash: {string.Join(", ", conflicts)}";
+            _hub?.SetStatus(msg);
+            _toasts.Show("Shortcut clash detected", string.Join(", ", conflicts), ToastKind.Warning, durationMs: 4200);
+        }
         else
+        {
             _hub?.SetStatus("All global shortcuts active with zero clashes");
+        }
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.1";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -231,7 +240,7 @@ public sealed class AppController : IDisposable
         if (res.UpdateAvailable && res.LatestRelease is not null)
         {
             _hub?.NotifyUpdateAvailable(res);
-            ShowBalloon("ShotSense update available", $"v{res.LatestRelease.NormalizedVersion} is ready to install.");
+            _toasts.Show("Update available", $"ShotSense v{res.LatestRelease.NormalizedVersion} is ready.", ToastKind.Info, actionLabel: "Open", onAction: ShowHub, durationMs: 4500);
         }
     }
 
@@ -241,11 +250,15 @@ public sealed class AppController : IDisposable
         if (res.UpdateAvailable && res.LatestRelease is not null)
         {
             _hub?.NotifyUpdateAvailable(res);
-            ShowBalloon("Update available", $"v{res.LatestRelease.NormalizedVersion} — click Update & Restart in Hub.");
+            _toasts.Show("Update available", $"v{res.LatestRelease.NormalizedVersion} ready in Settings.", ToastKind.Info, actionLabel: "Open", onAction: ShowHub, durationMs: 4200);
         }
         else if (res.ErrorMessage is null)
         {
-            ShowBalloon("ShotSense is up to date", $"Running v{CurrentAppVersion}");
+            _toasts.Show("Up to date", $"Running ShotSense v{CurrentAppVersion}", ToastKind.Success);
+        }
+        else
+        {
+            _toasts.Show("Update check failed", res.ErrorMessage, ToastKind.Warning, durationMs: 4000);
         }
     }
 
@@ -290,18 +303,27 @@ public sealed class AppController : IDisposable
             }
         }
         if (count > 0)
-            ShowBalloon("Pins unlocked", $"Restored interaction on {count} pinned capture(s).");
+            _toasts.Show("Pins unlocked", $"Restored interaction on {count} pinned capture(s).", ToastKind.Info);
     }
 
-    private void ShowHub()
+    public void ActivateHubFromExternalLaunch()
     {
         if (_hub is null) return;
         _hub.RefreshRecoveryBanner();
-        _hub.Show();
+        if (!_hub.IsVisible)
+            _hub.Show();
         if (_hub.WindowState == WindowState.Minimized)
             _hub.WindowState = WindowState.Normal;
+
+        // Reliable foreground activation when waking from tray
+        bool prevTop = _hub.Topmost;
+        _hub.Topmost = true;
         _hub.Activate();
+        _hub.Focus();
+        _hub.Topmost = prevTop;
     }
+
+    private void ShowHub() => ActivateHubFromExternalLaunch();
 
     /// <summary>
     /// Fast <150ms target desktop snapshot: hides hub synchronously, flushes DWM once (~8-16ms instead of 140ms),
@@ -371,6 +393,7 @@ public sealed class AppController : IDisposable
                 case CaptureMode.ScrollRegion:
                     var scrollHud = new ScrollCaptureHudWindow(res.ScreenRect, res.Frame, _settings, stitched =>
                     {
+                        _toasts.Show("Scroll capture complete", $"{stitched.Width}×{stitched.Height} px stitched.");
                         OpenStudioEditor(stitched, null);
                     });
                     scrollHud.Show();
@@ -388,21 +411,27 @@ public sealed class AppController : IDisposable
                 case "Copy":
                     FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
                     if (_settings.CopyAutoSaves)
-                        _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot");
+                    {
+                        _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot", alsoCopied: true);
+                    }
                     else
+                    {
                         _hub?.SetStatus("Copied lossless PNG to clipboard");
+                        _toasts.Show("Copied to clipboard", $"{res.Frame.Width}×{res.Frame.Height} px (lossless PNG)");
+                    }
                     break;
 
                 case "Save":
                     if (_settings.AutoCopyToClipboard)
                         FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
-                    _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot");
+                    _ = SaveCaptureAsync(res.FlattenedBitmap, "Shot", alsoCopied: _settings.AutoCopyToClipboard);
                     break;
 
                 case "Pin":
                     PinBitmap(res.FlattenedBitmap, $"Pin {res.Frame.Width}×{res.Frame.Height}");
                     if (_settings.AutoCopyToClipboard)
                         FrameBitmapBridge.CopyToClipboard(res.FlattenedBitmap);
+                    _toasts.Show("Pinned above windows", _settings.AutoCopyToClipboard ? $"{res.Frame.Width}×{res.Frame.Height} px · copied" : $"{res.Frame.Width}×{res.Frame.Height} px");
                     break;
 
                 case "Ocr":
@@ -431,18 +460,18 @@ public sealed class AppController : IDisposable
     {
         if (_settings.AutoCopyToClipboard)
             FrameBitmapBridge.CopyToClipboard(bmp);
-        _ = SaveCaptureAsync(bmp, "Full");
-        ShowBalloon("Full screen captured", $"{frame.Width}×{frame.Height} px");
+        _ = SaveCaptureAsync(bmp, "Full", alsoCopied: _settings.AutoCopyToClipboard);
     }
 
     private void RestoreLastCapture()
     {
         if (CaptureRecoveryStore.TryLoadLast() is not { } rec)
         {
-            ShowBalloon("Nothing to restore", "No recent capture recovery snapshot was found.");
+            _toasts.Show("Nothing to restore", "No recent recovery snapshot found.", ToastKind.Info);
             return;
         }
         OpenStudioEditor(rec.Frame, null);
+        _toasts.Show("Capture restored", $"{rec.Frame.Width}×{rec.Frame.Height} px opened in Studio.", ToastKind.Info);
     }
 
     public async void OpenRuler()
@@ -467,7 +496,7 @@ public sealed class AppController : IDisposable
             });
             if (picker.ShowDialog() == true && !string.IsNullOrEmpty(picker.PickedFormattedColor))
             {
-                ShowBalloon("Colour copied", picker.PickedFormattedColor);
+                _toasts.Show("Colour copied", picker.PickedFormattedColor, swatchHex: picker.PickedHex);
                 _hub?.SetStatus($"Picked & copied {picker.PickedFormattedColor}");
             }
         });
@@ -496,12 +525,24 @@ public sealed class AppController : IDisposable
             savedPath =>
             {
                 AddRecentEntry(savedPath, ext.ToUpperInvariant(), null);
-                ShowBalloon($"{ext.ToUpperInvariant()} saved (lossy)", Path.GetFileName(savedPath));
+                _toasts.Show(
+                    $"{ext.ToUpperInvariant()} recording saved",
+                    Path.GetFileName(savedPath),
+                    ToastKind.Success,
+                    actionLabel: "Show",
+                    onAction: () =>
+                    {
+                        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true }); }
+                        catch { }
+                    },
+                    durationMs: 4200);
                 _hub?.SetStatus($"Saved {ext.ToUpperInvariant()}: {Path.GetFileName(savedPath)}");
-                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true }); }
-                catch { }
             },
-            () => _hub?.SetStatus("Recording discarded."));
+            () =>
+            {
+                _toasts.Show("Recording discarded", "", ToastKind.Info, durationMs: 2000);
+                _hub?.SetStatus("Recording discarded.");
+            });
 
         hud.Show();
     }
@@ -514,7 +555,12 @@ public sealed class AppController : IDisposable
             var result = await OcrService.RecognizeAsync(frame, _settings.PreferredOcrLanguage);
             var win = new OcrResultWindow(frame, result, _settings, f => OpenStudioEditor(f, null));
             win.Show();
-            _hub?.SetStatus($"OCR extracted {result.Lines.Sum(l => l.Words.Count)} words.");
+            int words = result.Lines.Sum(l => l.Words.Count);
+            _hub?.SetStatus($"OCR extracted {words} words.");
+            _toasts.Show(
+                words > 0 ? "OCR complete" : "No text found",
+                words > 0 ? $"{words} word(s) extracted ({result.LanguageTag})." : "Try a tighter crop or another language.",
+                words > 0 ? ToastKind.Success : ToastKind.Info);
         }
         catch (Exception ex)
         {
@@ -558,15 +604,18 @@ public sealed class AppController : IDisposable
 
     private void CloseAllPins()
     {
+        int count = _pins.Count;
         foreach (var pin in _pins.ToList())
             pin.Close();
         _pins.Clear();
+        if (count > 0)
+            _toasts.Show("Closed pins", $"Removed {count} pinned capture(s).", ToastKind.Info, durationMs: 2000);
     }
 
     /// <summary>
     /// Encodes & saves screenshots off the UI thread so Copy / Save stay instant.
     /// </summary>
-    private async Task SaveCaptureAsync(BitmapSource bitmap, string prefix)
+    private async Task SaveCaptureAsync(BitmapSource bitmap, string prefix, bool alsoCopied = false)
     {
         string ext = _settings.DefaultImageExtension;
         string path = _settings.NextOutputPath(prefix, ext);
@@ -580,7 +629,19 @@ public sealed class AppController : IDisposable
 
         await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path));
         AddRecentEntry(path, kind, thumb);
-        _hub?.SetStatus($"Saved {Path.GetFileName(path)}");
+        string name = Path.GetFileName(path);
+        _hub?.SetStatus($"Saved {name}");
+        _toasts.Show(
+            alsoCopied ? "Copied & saved" : "Screenshot saved",
+            $"{name} · {bitmap.PixelWidth}×{bitmap.PixelHeight} px",
+            ToastKind.Success,
+            actionLabel: "Show",
+            onAction: () =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }
+                catch { }
+            },
+            durationMs: 3200);
     }
 
     private void LoadExistingRecentFiles()
@@ -633,7 +694,11 @@ public sealed class AppController : IDisposable
     private void PinRecentFile(string path)
     {
         var bmp = LoadBitmapUnlocked(path);
-        if (bmp is not null) PinBitmap(bmp, Path.GetFileName(path));
+        if (bmp is not null)
+        {
+            PinBitmap(bmp, Path.GetFileName(path));
+            _toasts.Show("Pinned capture", Path.GetFileName(path), ToastKind.Success, durationMs: 2200);
+        }
     }
 
     private void CopyRecentFile(string path)
@@ -643,6 +708,7 @@ public sealed class AppController : IDisposable
         {
             FrameBitmapBridge.CopyToClipboard(bmp);
             _hub?.SetStatus($"Copied {Path.GetFileName(path)} to clipboard.");
+            _toasts.Show("Copied to clipboard", Path.GetFileName(path), ToastKind.Success, durationMs: 2200);
         }
     }
 
@@ -651,6 +717,7 @@ public sealed class AppController : IDisposable
         try { if (File.Exists(path)) File.Delete(path); } catch { }
         _recent.RemoveAll(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase));
         _hub?.RefreshRecentStrip(_recent);
+        _toasts.Show("Deleted capture", Path.GetFileName(path), ToastKind.Info, durationMs: 2200);
     }
 
     private static BitmapSource? LoadBitmapUnlocked(string path)
@@ -708,6 +775,7 @@ public sealed class AppController : IDisposable
             _hotkeyHost.Dispose();
         }
         CloseAllPins();
+        _toasts.Dispose();
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;

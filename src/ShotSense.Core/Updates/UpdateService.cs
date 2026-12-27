@@ -35,7 +35,8 @@ public static partial class UpdateService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ShotSense", "1.0.0"));
+        var ver = typeof(UpdateService).Assembly.GetName().Version?.ToString(3) ?? "1.0.1";
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ShotSense", ver));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }

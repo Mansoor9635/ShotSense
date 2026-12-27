@@ -2,7 +2,7 @@
 ; Installer-only distribution — compiled from temporary staging folder (no portable version shipped).
 
 #define MyAppName "ShotSense"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Mansoor9635"
 #define MyAppExeName "ShotSense.exe"
 #define MyAppMutex "Local\ShotSense_SingleInstance_Mutex"
@@ -58,3 +58,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent

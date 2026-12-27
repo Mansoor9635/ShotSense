@@ -16,7 +16,12 @@ namespace ShotSense.App;
 
 public partial class App : System.Windows.Application
 {
+    public const string SingleInstanceMutexName = @"Local\ShotSense_SingleInstance_Mutex";
+    public const string ShowHubEventName = @"Local\ShotSense_ShowHub_Event";
+
     private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _showHubEvent;
+    private RegisteredWaitHandle? _showHubWaitHandle;
     private AppController? _controller;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -37,15 +42,25 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        bool startMinimized = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+
         bool isNewInstance;
-        _singleInstanceMutex = new Mutex(true, @"Local\ShotSense_SingleInstance_Mutex", out isNewInstance);
+        _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out isNewInstance);
         if (!isNewInstance)
         {
-            System.Windows.MessageBox.Show(
-                "ShotSense is already running in your system tray.",
-                "ShotSense",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            // Signal the running tray instance to restore & focus its Hub window instead of showing an error dialog!
+            if (!startMinimized)
+            {
+                try
+                {
+                    using var existingEvent = EventWaitHandle.OpenExisting(ShowHubEventName);
+                    existingEvent.Set();
+                }
+                catch
+                {
+                    // Existing instance may still be initializing; exit cleanly without annoying popup
+                }
+            }
             Shutdown(0);
             return;
         }
@@ -63,11 +78,22 @@ public partial class App : System.Windows.Application
         };
 
         _controller = new AppController();
-        _controller.Initialize(startMinimized: e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase));
+        _controller.Initialize(startMinimized);
+
+        // Register zero-CPU OS wait handle so clicking the shortcut wakes the tray-minimized window instantly
+        _showHubEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowHubEventName);
+        _showHubWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+            _showHubEvent,
+            (_, _) => Dispatcher.BeginInvoke(() => _controller?.ActivateHubFromExternalLaunch()),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _showHubWaitHandle?.Unregister(null);
+        _showHubEvent?.Dispose();
         _controller?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
