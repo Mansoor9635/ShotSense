@@ -1,0 +1,198 @@
+<Window x:Class="ShotSense.App.Windows.CaptureOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:rendering="clr-namespace:ShotSense.App.Rendering"
+        Title="ShotSense Capture"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        KeyDown="OnWindowKeyDown">
+    <Grid x:Name="RootGrid" ClipToBounds="True" Cursor="Cross"
+          UseLayoutRounding="True" SnapsToDevicePixels="True"
+          MouseLeftButtonDown="OnOverlayMouseDown"
+          MouseMove="OnOverlayMouseMove"
+          MouseLeftButtonUp="OnOverlayMouseUp"
+          MouseRightButtonDown="OnOverlayRightClick">
+
+        <!-- Frozen desktop capture -->
+        <Image x:Name="BackdropImage" Stretch="Fill" SnapsToDevicePixels="True"
+               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+
+        <!-- Dark scrim with crisp rectangular cutout around selection or hovered window -->
+        <Path x:Name="ScrimPath" Fill="#88070B14" IsHitTestVisible="False" />
+
+        <!-- Active window hover / selection border -->
+        <Border x:Name="SelectionBorder" Visibility="Collapsed"
+                BorderBrush="#38BDF8" BorderThickness="2"
+                IsHitTestVisible="False" SnapsToDevicePixels="True" />
+
+        <!-- Inline live annotation canvas clipped precisely inside finalized selection -->
+        <Canvas x:Name="InlineCanvasHost" Visibility="Collapsed" ClipToBounds="True">
+            <rendering:AnnotationCanvasControl x:Name="InlineCanvas" />
+        </Canvas>
+
+        <!-- Window title pill when hovering a window -->
+        <Border x:Name="WindowTagPill" Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#E60E1524" BorderBrush="#38BDF8" BorderThickness="1"
+                CornerRadius="7" Padding="10,4" IsHitTestVisible="False">
+            <TextBlock x:Name="WindowTagText" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold" />
+        </Border>
+
+        <!-- Dimension readout pill -->
+        <Border x:Name="DimPill" Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#E80D1320" BorderBrush="#334155" BorderThickness="1"
+                CornerRadius="6" Padding="8,3" IsHitTestVisible="False">
+            <TextBlock x:Name="DimText" Foreground="#38BDF8" FontSize="11.5" FontWeight="SemiBold"
+                       FontFamily="Consolas" Typography.NumeralAlignment="Tabular" />
+        </Border>
+
+        <!-- Top center subtle instruction hint pill -->
+        <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
+                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
+                CornerRadius="18" Padding="14,7" IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="4" Opacity="0.45" />
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal">
+                <Ellipse Width="8" Height="8" Fill="#38BDF8" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="HintText" Foreground="#E2E8F0" FontSize="12" FontWeight="Medium"
+                           Text="Drag to select region  •  Click a window to snap  •  Space toggles mode  •  Esc to cancel" />
+            </StackPanel>
+        </Border>
+
+        <!-- Live magnified pixel loupe following cursor -->
+        <Border x:Name="LoupeCard" Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#F00D1320" BorderBrush="#38BDF8" BorderThickness="1.2"
+                CornerRadius="10" Padding="5" IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="6" Opacity="0.55" />
+            </Border.Effect>
+            <StackPanel>
+                <Grid Width="110" Height="110">
+                    <Image x:Name="LoupeImage" Width="110" Height="110"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    <Rectangle Width="110" Height="1" Fill="#AA38BDF8" VerticalAlignment="Center" />
+                    <Rectangle Width="1" Height="110" Fill="#AA38BDF8" HorizontalAlignment="Center" />
+                    <Rectangle Width="10" Height="10" Stroke="#FFFFFF" StrokeThickness="1.2"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,1">
+                    <Border x:Name="LoupeSwatch" Width="10" Height="10" CornerRadius="2"
+                            BorderBrush="#64748B" BorderThickness="1" Margin="0,0,5,0" />
+                    <TextBlock x:Name="LoupeHexText" Foreground="#F1F5F9" FontSize="10.5"
+                               FontFamily="Consolas" Text="#000000" />
+                </StackPanel>
+                <TextBlock x:Name="LoupeCoordText" Foreground="#94A3B8" FontSize="9.5"
+                           FontFamily="Consolas" HorizontalAlignment="Center" Text="0, 0" />
+            </StackPanel>
+        </Border>
+
+        <!-- UNIQUE TWIST: Spring-animated Floating Editing Toolbar immediately after capture -->
+        <Canvas x:Name="FloatingToolbarHost" Visibility="Collapsed">
+            <StackPanel x:Name="FloatingToolbarStack">
+                <!-- Primary Floating Toolbar Pill -->
+                <Border x:Name="FloatingToolbarPill"
+                        Background="#F20F1522"
+                        BorderBrush="#334563"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="6,5">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="8" Opacity="0.62" />
+                    </Border.Effect>
+                    <StackPanel x:Name="ToolbarButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Quick Annotation Tools -->
+                        <Button x:Name="BtnToolArrow" Style="{StaticResource ToolbarIconButton}" ToolTip="Arrow (A)" Click="OnToolClick" Tag="Arrow">
+                            <Path Data="{StaticResource IconArrow}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolRect" Style="{StaticResource ToolbarIconButton}" ToolTip="Rectangle (R)" Click="OnToolClick" Tag="Rectangle">
+                            <Path Data="{StaticResource IconRect}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolEllipse" Style="{StaticResource ToolbarIconButton}" ToolTip="Ellipse (E)" Click="OnToolClick" Tag="Ellipse">
+                            <Path Data="{StaticResource IconEllipse}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolPen" Style="{StaticResource ToolbarIconButton}" ToolTip="Pen (P)" Click="OnToolClick" Tag="Pen">
+                            <Path Data="{StaticResource IconPen}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolHighlighter" Style="{StaticResource ToolbarIconButton}" ToolTip="Highlighter (H)" Click="OnToolClick" Tag="Highlighter">
+                            <Path Data="{StaticResource IconHighlighter}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolStep" Style="{StaticResource ToolbarIconButton}" ToolTip="Step Badge (N)" Click="OnToolClick" Tag="StepBadge">
+                            <Path Data="{StaticResource IconStep}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolText" Style="{StaticResource ToolbarIconButton}" ToolTip="Text (T)" Click="OnToolClick" Tag="Text">
+                            <Path Data="{StaticResource IconText}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+
+                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
+
+                        <!-- Sensitive Info Redaction -->
+                        <Button x:Name="BtnToolBlur" Style="{StaticResource ToolbarIconButton}" ToolTip="Gaussian Blur (B)" Click="OnToolClick" Tag="Blur">
+                            <Path Data="{StaticResource IconBlur}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolPixelate" Style="{StaticResource ToolbarIconButton}" ToolTip="Pixelate / Mosaic (M)" Click="OnToolClick" Tag="Pixelate">
+                            <Path Data="{StaticResource IconMosaic}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnToolRedact" Style="{StaticResource ToolbarIconButton}" ToolTip="Solid Redact (D)" Click="OnToolClick" Tag="Redact">
+                            <Path Data="{StaticResource IconRedact}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+
+                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
+
+                        <!-- Undo + Smart Actions -->
+                        <Button x:Name="BtnUndo" Style="{StaticResource ToolbarIconButton}" ToolTip="Undo (Ctrl+Z)" Click="OnUndoClick">
+                            <Path Data="{StaticResource IconUndo}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnOcr" Style="{StaticResource ToolbarIconButton}" ToolTip="Extract Text (OCR)" Click="OnOcrClick">
+                            <Path Data="{StaticResource IconOcr}" Stroke="#38BDF8" StrokeThickness="1.85" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnPin" Style="{StaticResource ToolbarIconButton}" ToolTip="Pin Above Windows" Click="OnPinClick">
+                            <Path Data="{StaticResource IconPin}" Stroke="#A78BFA" StrokeThickness="1.8" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnExpand" Style="{StaticResource ToolbarIconButton}" ToolTip="Open in Studio Editor" Click="OnExpandClick">
+                            <Path Data="{StaticResource IconExpand}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+
+                        <Rectangle Width="1" Height="22" Fill="#293549" Margin="5,0" />
+
+                        <Button x:Name="BtnSave" Style="{StaticResource ToolbarIconButton}" ToolTip="Save PNG (Ctrl+S)" Click="OnSaveClick">
+                            <Path Data="{StaticResource IconSave}" Stroke="#10B981" StrokeThickness="1.8" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="BtnCopy" Style="{StaticResource PrimaryButton}" Padding="11,6" Margin="4,0,2,0"
+                                ToolTip="Copy &amp; Done (Enter / Ctrl+C)" Click="OnCopyClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconCopy}" Stroke="#081018" StrokeThickness="2" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" />
+                                <TextBlock Text="Copy" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnCancel" Style="{StaticResource ToolbarIconButton}" ToolTip="Cancel (Esc)" Click="OnCancelClick">
+                            <Path Data="{StaticResource IconClose}" Stroke="#94A3B8" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="14" Height="14" Stretch="Uniform" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Contextual Secondary Pill: Color swatches & stroke thickness (springs in when annotating!) -->
+                <Border x:Name="SubToolbarPill" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,6,0,0"
+                        Background="#EB111827" BorderBrush="#2A364B" BorderThickness="1"
+                        CornerRadius="11" Padding="10,5">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="4" Opacity="0.48" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel x:Name="SwatchPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+                        <Rectangle Width="1" Height="16" Fill="#293549" Margin="8,0" />
+                        <TextBlock x:Name="SubSliderLabel" Text="Size" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <Slider x:Name="SubSlider" Width="88" Minimum="2" Maximum="28" Value="3.5"
+                                VerticalAlignment="Center" ValueChanged="OnSubSliderChanged" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Canvas>
+    </Grid>
+</Window>

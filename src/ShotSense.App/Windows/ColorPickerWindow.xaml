@@ -1,0 +1,69 @@
+<Window x:Class="ShotSense.App.Windows.ColorPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotSense Color Picker"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        KeyDown="OnKeyDown">
+    <Grid x:Name="RootGrid" Cursor="Cross"
+          MouseMove="OnMouseMove"
+          MouseLeftButtonDown="OnLeftClick"
+          MouseRightButtonDown="OnRightClick">
+        <Image x:Name="BackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+
+        <!-- Floating hint pill -->
+        <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
+                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
+                CornerRadius="18" Padding="14,7" IsHitTestVisible="False">
+            <TextBlock Foreground="#E2E8F0" FontSize="12"
+                       Text="Click = copy HEX  •  Shift+Click = RGB  •  Right-Click = HSL  •  Esc to close" />
+        </Border>
+
+        <!-- Magnified 15x15 Color Loupe & Format Inspector -->
+        <Border x:Name="InspectorCard" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="#F40F1522" BorderBrush="#38BDF8" BorderThickness="1.3"
+                CornerRadius="12" Padding="8" IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="8" Opacity="0.6" />
+            </Border.Effect>
+            <StackPanel>
+                <Grid Width="135" Height="135">
+                    <Image x:Name="ZoomImage" Width="135" Height="135" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    <Rectangle Width="9" Height="9" Stroke="White" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Rectangle Width="11" Height="11" Stroke="Black" StrokeThickness="0.8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,8,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="ColorSwatch" Grid.Column="0" Width="34" Height="34" CornerRadius="7"
+                            BorderBrush="#64748B" BorderThickness="1" Margin="0,0,8,0" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="HexText" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Text="#38BDF8" />
+                        <TextBlock x:Name="ContrastText" Foreground="#94A3B8" FontFamily="Consolas" FontSize="10" Text="vs W: 2.1:1" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock x:Name="RgbText" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="10.5" Text="rgb(56, 189, 248)" />
+                <TextBlock x:Name="HslText" Foreground="#94A3B8" FontFamily="Consolas" FontSize="10" Text="hsl(198°, 93%, 60%)" />
+                <TextBlock x:Name="CmykText" Foreground="#64748B" FontFamily="Consolas" FontSize="10" Text="cmyk(77%, 24%, 0%, 3%)" />
+            </StackPanel>
+        </Border>
+
+        <!-- Recent Color History Pill -->
+        <Border x:Name="HistoryPill" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22"
+                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
+                CornerRadius="12" Padding="10,6" IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Recent" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <StackPanel x:Name="RecentSwatchesPanel" Orientation="Horizontal" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,763 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ShotSense.App.Models;
+using ShotSense.Core.Capture;
+using ShotSense.Core.Effects;
+using ShotSense.Core.Ocr;
+
+namespace ShotSense.App.Rendering;
+
+/// <summary>
+/// Reusable high-DPI annotation canvas supporting live vector tools (arrow, line, rect, ellipse,
+/// pen, highlighter, numbered step badge, inline text) AND real-pixel sensitive-info redaction
+/// (Gaussian blur, pixelate/mosaic, solid redact) plus interactive OCR word highlight overlays.
+/// Used identically in both the quick floating post-capture toolbar and the full Studio Editor.
+/// </summary>
+public sealed class AnnotationCanvasControl : FrameworkElement
+{
+    private CaptureFrame? _baseFrame;
+    private BitmapSource? _baseBitmap;
+    private readonly List<AnnotationItem> _items = [];
+    private readonly Stack<List<AnnotationItem>> _undoStack = new();
+    private readonly Stack<List<AnnotationItem>> _redoStack = new();
+    private readonly Dictionary<Guid, BitmapSource> _effectCache = new();
+
+    private AnnotationItem? _activeDraft;
+    private AnnotationItem? _selectedItem;
+    private System.Windows.Point _dragStart;
+    private System.Windows.Point _lastMovePoint;
+    private bool _isDraggingSelection;
+    private TextBox? _inlineTextBox;
+    private Canvas? _overlayHost;
+    private OcrExtractionResult? _ocrResult;
+    private OcrWordBox? _hoveredWord;
+
+    public AnnotationTool ActiveTool { get; set; } = AnnotationTool.Arrow;
+    public System.Windows.Media.Color StrokeColor { get; set; } = System.Windows.Media.Color.FromRgb(56, 189, 248);
+    public double Thickness { get; set; } = 3.5;
+    public double EffectIntensity { get; set; } = 16;
+    public double FontSize { get; set; } = 20;
+    public int NextStepNumber { get; set; } = 1;
+    public bool ShowOcrOverlay { get; set; }
+    public bool ReadOnly { get; set; }
+
+    public int AnnotationCount => _items.Count;
+    public bool CanUndo => _undoStack.Count > 0;
+    public bool CanRedo => _redoStack.Count > 0;
+    public CaptureFrame? BaseFrame => _baseFrame;
+    public AnnotationItem? SelectedItem => _selectedItem;
+
+    public event Action? StateChanged;
+    public event Action<string>? OcrTextClicked;
+
+    public AnnotationCanvasControl()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        Cursor = System.Windows.Input.Cursors.Cross;
+    }
+
+    public void AttachInlineTextHost(Canvas host)
+    {
+        _overlayHost = host;
+    }
+
+    public void SetBaseFrame(CaptureFrame frame)
+    {
+        _baseFrame = frame;
+        _baseBitmap = FrameBitmapBridge.ToBitmapSource(frame);
+        _effectCache.Clear();
+        Width = frame.Width;
+        Height = frame.Height;
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    public void SetOcrOverlay(OcrExtractionResult? result, bool show)
+    {
+        _ocrResult = result;
+        ShowOcrOverlay = show;
+        Cursor = show ? System.Windows.Input.Cursors.IBeam : GetCursorForTool(ActiveTool);
+        InvalidateVisual();
+    }
+
+    public void SetTool(AnnotationTool tool)
+    {
+        CommitInlineText();
+        ActiveTool = tool;
+        if (tool != AnnotationTool.Select)
+            _selectedItem = null;
+        Cursor = ShowOcrOverlay ? System.Windows.Input.Cursors.IBeam : GetCursorForTool(tool);
+        InvalidateVisual();
+    }
+
+    public void LoadAnnotations(IEnumerable<AnnotationItem> items)
+    {
+        _items.Clear();
+        _effectCache.Clear();
+        _undoStack.Clear();
+        _redoStack.Clear();
+        foreach (var item in items)
+            _items.Add(item.Clone());
+        NextStepNumber = _items.Where(i => i.Tool == AnnotationTool.StepBadge).Select(i => i.StepNumber).DefaultIfEmpty(0).Max() + 1;
+        InvalidateVisual();
+        StateChanged?.Invoke();
+    }
+
+    public IReadOnlyList<AnnotationItem> GetAnnotationsSnapshot()
+    {
+        return _items.Select(i => i.Clone()).ToList();
+    }
+
+    public void Undo()
+    {
+        CommitInlineText();
+        if (_undoStack.Count == 0) return;
+        _redoStack.Push(CloneList(_items));
+        _items.Clear();
+        _items.AddRange(_undoStack.Pop());
+        _selectedItem = null;
+        _effectCache.Clear();
+        InvalidateVisual();
+        StateChanged?.Invoke();
+    }
+
+    public void Redo()
+    {
+        CommitInlineText();
+        if (_redoStack.Count == 0) return;
+        _undoStack.Push(CloneList(_items));
+        _items.Clear();
+        _items.AddRange(_redoStack.Pop());
+        _selectedItem = null;
+        _effectCache.Clear();
+        InvalidateVisual();
+        StateChanged?.Invoke();
+    }
+
+    public void DeleteSelected()
+    {
+        if (_selectedItem is null) return;
+        PushUndoSnapshot();
+        _items.Remove(_selectedItem);
+        _effectCache.Remove(_selectedItem.Id);
+        _selectedItem = null;
+        InvalidateVisual();
+        StateChanged?.Invoke();
+    }
+
+    public void ClearAll()
+    {
+        if (_items.Count == 0) return;
+        PushUndoSnapshot();
+        _items.Clear();
+        _effectCache.Clear();
+        _selectedItem = null;
+        NextStepNumber = 1;
+        InvalidateVisual();
+        StateChanged?.Invoke();
+    }
+
+    private void PushUndoSnapshot()
+    {
+        _undoStack.Push(CloneList(_items));
+        _redoStack.Clear();
+    }
+
+    private static List<AnnotationItem> CloneList(List<AnnotationItem> list) =>
+        list.Select(i => i.Clone()).ToList();
+
+    private static System.Windows.Input.Cursor GetCursorForTool(AnnotationTool tool) => tool switch
+    {
+        AnnotationTool.Select => System.Windows.Input.Cursors.Arrow,
+        AnnotationTool.Text => System.Windows.Input.Cursors.IBeam,
+        _ => System.Windows.Input.Cursors.Cross
+    };
+
+    protected override System.Windows.Size MeasureOverride(System.Windows.Size availableSize)
+    {
+        return _baseFrame is null
+            ? new System.Windows.Size(0, 0)
+            : new System.Windows.Size(_baseFrame.Width, _baseFrame.Height);
+    }
+
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (_baseFrame is null) return;
+        Focus();
+
+        var pt = ClampToFrame(e.GetPosition(this));
+
+        if (ShowOcrOverlay && _ocrResult is not null)
+        {
+            var hit = FindWordAt(pt);
+            if (hit is not null)
+                OcrTextClicked?.Invoke(hit.Text);
+            return;
+        }
+
+        if (ReadOnly || e.ChangedButton != MouseButton.Left) return;
+
+        CommitInlineText();
+
+        if (ActiveTool == AnnotationTool.Select)
+        {
+            _selectedItem = _items.LastOrDefault(i => i.HitTest(pt));
+            if (_selectedItem is not null)
+            {
+                PushUndoSnapshot();
+                _isDraggingSelection = true;
+                _lastMovePoint = pt;
+                CaptureMouse();
+            }
+            InvalidateVisual();
+            StateChanged?.Invoke();
+            return;
+        }
+
+        if (ActiveTool == AnnotationTool.StepBadge)
+        {
+            PushUndoSnapshot();
+            _items.Add(new AnnotationItem
+            {
+                Tool = AnnotationTool.StepBadge,
+                StrokeColor = StrokeColor,
+                FontSize = FontSize,
+                Start = pt,
+                End = pt,
+                StepNumber = NextStepNumber++
+            });
+            InvalidateVisual();
+            StateChanged?.Invoke();
+            return;
+        }
+
+        if (ActiveTool == AnnotationTool.Text)
+        {
+            SpawnInlineTextBox(pt);
+            return;
+        }
+
+        _dragStart = pt;
+        _activeDraft = new AnnotationItem
+        {
+            Tool = ActiveTool,
+            StrokeColor = StrokeColor,
+            Thickness = ActiveTool == AnnotationTool.Highlighter ? Math.Max(14, Thickness * 4.2) : Thickness,
+            EffectIntensity = EffectIntensity,
+            FontSize = FontSize,
+            Start = pt,
+            End = pt,
+            Points = [pt]
+        };
+        CaptureMouse();
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_baseFrame is null) return;
+
+        var pt = ClampToFrame(e.GetPosition(this));
+
+        if (ShowOcrOverlay && _ocrResult is not null)
+        {
+            var hit = FindWordAt(pt);
+            if (!Equals(hit, _hoveredWord))
+            {
+                _hoveredWord = hit;
+                InvalidateVisual();
+            }
+            return;
+        }
+
+        if (_isDraggingSelection && _selectedItem is not null)
+        {
+            double dx = pt.X - _lastMovePoint.X;
+            double dy = pt.Y - _lastMovePoint.Y;
+            _selectedItem.Translate(dx, dy);
+            if (_selectedItem.Tool is AnnotationTool.Blur or AnnotationTool.Pixelate)
+                _effectCache.Remove(_selectedItem.Id);
+            _lastMovePoint = pt;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_activeDraft is null) return;
+
+        if (_activeDraft.Tool is AnnotationTool.Pen or AnnotationTool.Highlighter)
+        {
+            var prev = _activeDraft.Points[^1];
+            if ((pt - prev).Length >= 1.8)
+                _activeDraft.Points.Add(pt);
+        }
+        else
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
+                _activeDraft.Tool is AnnotationTool.Rectangle or AnnotationTool.Ellipse)
+            {
+                double dx = pt.X - _dragStart.X;
+                double dy = pt.Y - _dragStart.Y;
+                double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                pt = new System.Windows.Point(_dragStart.X + Math.Sign(dx) * side, _dragStart.Y + Math.Sign(dy) * side);
+            }
+            _activeDraft.End = pt;
+            if (_activeDraft.Tool is AnnotationTool.Blur or AnnotationTool.Pixelate)
+                _effectCache.Remove(_activeDraft.Id);
+        }
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_isDraggingSelection)
+        {
+            _isDraggingSelection = false;
+            ReleaseMouseCapture();
+            StateChanged?.Invoke();
+            return;
+        }
+
+        if (_activeDraft is null) return;
+        ReleaseMouseCapture();
+
+        bool valid = _activeDraft.Tool is AnnotationTool.Pen or AnnotationTool.Highlighter
+            ? _activeDraft.Points.Count >= 2
+            : (_activeDraft.End - _activeDraft.Start).Length >= 4;
+
+        if (valid)
+        {
+            PushUndoSnapshot();
+            _items.Add(_activeDraft);
+            StateChanged?.Invoke();
+        }
+        _activeDraft = null;
+        InvalidateVisual();
+    }
+
+    private void SpawnInlineTextBox(System.Windows.Point pt)
+    {
+        if (_overlayHost is null)
+        {
+            // Fallback: prompt simple annotation label immediately if no inline canvas host exists
+            PushUndoSnapshot();
+            _items.Add(new AnnotationItem
+            {
+                Tool = AnnotationTool.Text,
+                StrokeColor = StrokeColor,
+                FontSize = FontSize,
+                Start = pt,
+                End = pt,
+                Text = "Note"
+            });
+            InvalidateVisual();
+            StateChanged?.Invoke();
+            return;
+        }
+
+        var tb = new TextBox
+        {
+            FontSize = FontSize,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(StrokeColor),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(205, 13, 18, 28)),
+            BorderBrush = new SolidColorBrush(StrokeColor),
+            BorderThickness = new Thickness(1.5),
+            Padding = new Thickness(6, 2, 6, 2),
+            MinWidth = 80,
+            AcceptsReturn = false,
+            CaretBrush = new SolidColorBrush(Colors.White),
+            Tag = pt
+        };
+
+        Canvas.SetLeft(tb, pt.X);
+        Canvas.SetTop(tb, pt.Y);
+        tb.KeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Enter) { CommitInlineText(); ke.Handled = true; }
+            else if (ke.Key == Key.Escape) { CancelInlineText(); ke.Handled = true; }
+        };
+        tb.LostFocus += (_, _) => CommitInlineText();
+
+        _inlineTextBox = tb;
+        _overlayHost.Children.Add(tb);
+        tb.Focus();
+    }
+
+    public void CommitInlineText()
+    {
+        if (_inlineTextBox is null) return;
+        var tb = _inlineTextBox;
+        _inlineTextBox = null;
+        _overlayHost?.Children.Remove(tb);
+
+        string text = tb.Text.Trim();
+        if (!string.IsNullOrEmpty(text) && tb.Tag is System.Windows.Point pt)
+        {
+            PushUndoSnapshot();
+            _items.Add(new AnnotationItem
+            {
+                Tool = AnnotationTool.Text,
+                StrokeColor = StrokeColor,
+                FontSize = FontSize,
+                Start = pt,
+                End = pt,
+                Text = text
+            });
+            InvalidateVisual();
+            StateChanged?.Invoke();
+        }
+    }
+
+    private void CancelInlineText()
+    {
+        if (_inlineTextBox is null) return;
+        _overlayHost?.Children.Remove(_inlineTextBox);
+        _inlineTextBox = null;
+    }
+
+    private System.Windows.Point ClampToFrame(System.Windows.Point p) =>
+        _baseFrame is null
+            ? p
+            : new System.Windows.Point(Math.Clamp(p.X, 0, _baseFrame.Width), Math.Clamp(p.Y, 0, _baseFrame.Height));
+
+    private OcrWordBox? FindWordAt(System.Windows.Point pt)
+    {
+        if (_ocrResult is null) return null;
+        foreach (var line in _ocrResult.Lines)
+        {
+            foreach (var word in line.Words)
+            {
+                var r = new Rect(word.X - 2, word.Y - 2, word.Width + 4, word.Height + 4);
+                if (r.Contains(pt)) return word;
+            }
+        }
+        return null;
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        if (_baseBitmap is null || _baseFrame is null) return;
+
+        dc.DrawImage(_baseBitmap, new Rect(0, 0, _baseFrame.Width, _baseFrame.Height));
+
+        foreach (var item in _items)
+            RenderItem(dc, item, isDraft: false);
+
+        if (_activeDraft is not null)
+            RenderItem(dc, _activeDraft, isDraft: true);
+
+        if (_selectedItem is not null && !ShowOcrOverlay)
+        {
+            var b = _selectedItem.Bounds;
+            b.Inflate(4, 4);
+            var dashPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)), 1.5)
+            {
+                DashStyle = new DashStyle([4, 3], 0)
+            };
+            dc.DrawRectangle(null, dashPen, b);
+            DrawHandle(dc, b.TopLeft);
+            DrawHandle(dc, b.TopRight);
+            DrawHandle(dc, b.BottomLeft);
+            DrawHandle(dc, b.BottomRight);
+        }
+
+        if (ShowOcrOverlay && _ocrResult is not null)
+        {
+            var normalFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 56, 189, 248));
+            var hoverFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 56, 189, 248));
+            var normalPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(150, 56, 189, 248)), 1.0);
+
+            foreach (var line in _ocrResult.Lines)
+            {
+                foreach (var w in line.Words)
+                {
+                    var r = new Rect(w.X, w.Y, Math.Max(4, w.Width), Math.Max(4, w.Height));
+                    bool isHot = Equals(w, _hoveredWord);
+                    dc.DrawRoundedRectangle(isHot ? hoverFill : normalFill, normalPen, r, 2, 2);
+                }
+            }
+        }
+    }
+
+    private void DrawHandle(DrawingContext dc, System.Windows.Point center)
+    {
+        dc.DrawEllipse(
+            System.Windows.Media.Brushes.White,
+            new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)), 1.5),
+            center, 4.5, 4.5);
+    }
+
+    private void RenderItem(DrawingContext dc, AnnotationItem item, bool isDraft)
+    {
+        var brush = new SolidColorBrush(item.StrokeColor);
+        var pen = new System.Windows.Media.Pen(brush, item.Thickness)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round
+        };
+
+        switch (item.Tool)
+        {
+            case AnnotationTool.Line:
+                dc.DrawLine(pen, item.Start, item.End);
+                break;
+
+            case AnnotationTool.Arrow:
+                DrawArrow(dc, pen, brush, item.Start, item.End, item.Thickness);
+                break;
+
+            case AnnotationTool.Rectangle:
+                dc.DrawRoundedRectangle(item.Filled ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(45, item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B)) : null, pen, item.Bounds, 4, 4);
+                break;
+
+            case AnnotationTool.Ellipse:
+                var eb = item.Bounds;
+                dc.DrawEllipse(
+                    item.Filled ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(45, item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B)) : null,
+                    pen,
+                    new System.Windows.Point(eb.X + eb.Width / 2, eb.Y + eb.Height / 2),
+                    eb.Width / 2,
+                    eb.Height / 2);
+                break;
+
+            case AnnotationTool.Pen:
+                DrawPolyline(dc, pen, item.Points);
+                break;
+
+            case AnnotationTool.Highlighter:
+                var hlColor = System.Windows.Media.Color.FromArgb(95, item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B);
+                var hlPen = new System.Windows.Media.Pen(new SolidColorBrush(hlColor), item.Thickness)
+                {
+                    StartLineCap = PenLineCap.Round,
+                    EndLineCap = PenLineCap.Round,
+                    LineJoin = PenLineJoin.Round
+                };
+                DrawPolyline(dc, hlPen, item.Points);
+                break;
+
+            case AnnotationTool.StepBadge:
+                double r = Math.Max(13, item.FontSize * 0.78);
+                dc.DrawEllipse(
+                    new SolidColorBrush(System.Windows.Media.Color.FromArgb(95, 0, 0, 0)),
+                    null,
+                    new System.Windows.Point(item.Start.X, item.Start.Y + 2), r, r);
+                dc.DrawEllipse(brush, new System.Windows.Media.Pen(System.Windows.Media.Brushes.White, 2), item.Start, r, r);
+                double lum = 0.299 * item.StrokeColor.R + 0.587 * item.StrokeColor.G + 0.114 * item.StrokeColor.B;
+                var textBrush = lum > 165 ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
+                var ft = new FormattedText(
+                    item.StepNumber.ToString(CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture,
+                    System.Windows.FlowDirection.LeftToRight,
+                    new Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+                    item.FontSize * 0.85,
+                    textBrush,
+                    1.0);
+                dc.DrawText(ft, new System.Windows.Point(item.Start.X - ft.Width / 2, item.Start.Y - ft.Height / 2));
+                break;
+
+            case AnnotationTool.Text:
+                if (!string.IsNullOrEmpty(item.Text))
+                {
+                    var textFt = new FormattedText(
+                        item.Text,
+                        CultureInfo.InvariantCulture,
+                        System.Windows.FlowDirection.LeftToRight,
+                        new Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                        item.FontSize,
+                        brush,
+                        1.0);
+                    var pill = new Rect(item.Start.X - 6, item.Start.Y - 3, textFt.Width + 12, textFt.Height + 6);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 12, 17, 27)), null, pill, 5, 5);
+                    dc.DrawText(textFt, item.Start);
+                }
+                break;
+
+            case AnnotationTool.Blur:
+            case AnnotationTool.Pixelate:
+                DrawEffectRect(dc, item, isDraft);
+                break;
+
+            case AnnotationTool.Redact:
+                dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 15, 22)), null, item.Bounds, 3, 3);
+                break;
+        }
+    }
+
+    private void DrawEffectRect(DrawingContext dc, AnnotationItem item, bool isDraft)
+    {
+        if (_baseFrame is null) return;
+        var b = item.Bounds;
+        int x = Math.Clamp((int)Math.Floor(b.X), 0, _baseFrame.Width - 1);
+        int y = Math.Clamp((int)Math.Floor(b.Y), 0, _baseFrame.Height - 1);
+        int w = Math.Clamp((int)Math.Ceiling(b.Width), 1, _baseFrame.Width - x);
+        int h = Math.Clamp((int)Math.Ceiling(b.Height), 1, _baseFrame.Height - y);
+
+        BitmapSource processed;
+        if (!isDraft && _effectCache.TryGetValue(item.Id, out var cached))
+        {
+            processed = cached;
+        }
+        else
+        {
+            var crop = _baseFrame.Crop(x, y, w, h);
+            var outFrame = item.Tool == AnnotationTool.Blur
+                ? PixelEffects.ApplyGaussianBlur(crop, (int)Math.Round(item.EffectIntensity))
+                : PixelEffects.ApplyPixelate(crop, Math.Max(4, (int)Math.Round(item.EffectIntensity * 0.75)));
+            processed = FrameBitmapBridge.ToBitmapSource(outFrame);
+            if (!isDraft)
+                _effectCache[item.Id] = processed;
+        }
+
+        dc.DrawImage(processed, new Rect(x, y, w, h));
+
+        if (isDraft)
+        {
+            var outline = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 56, 189, 248)), 1.5)
+            {
+                DashStyle = new DashStyle([4, 3], 0)
+            };
+            dc.DrawRectangle(null, outline, new Rect(x, y, w, h));
+        }
+    }
+
+    private static void DrawPolyline(DrawingContext dc, System.Windows.Media.Pen pen, List<System.Windows.Point> pts)
+    {
+        if (pts.Count < 2) return;
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(pts[0], false, false);
+            ctx.PolyLineTo(pts.Skip(1).ToList(), true, true);
+        }
+        geo.Freeze();
+        dc.DrawGeometry(null, pen, geo);
+    }
+
+    private static void DrawArrow(DrawingContext dc, System.Windows.Media.Pen pen, System.Windows.Media.Brush brush, System.Windows.Point start, System.Windows.Point end, double thickness)
+    {
+        Vector dir = end - start;
+        double len = dir.Length;
+        if (len < 2) return;
+        dir.Normalize();
+
+        double headLen = Math.Clamp(thickness * 4.2, 12, 34);
+        double headWidth = headLen * 0.62;
+        if (headLen > len * 0.65) headLen = len * 0.65;
+
+        var shaftEnd = end - dir * (headLen * 0.72);
+        dc.DrawLine(pen, start, shaftEnd);
+
+        var perp = new Vector(-dir.Y, dir.X);
+        var p1 = end;
+        var p2 = end - dir * headLen + perp * (headWidth / 2);
+        var p3 = end - dir * headLen - perp * (headWidth / 2);
+
+        var headGeo = new StreamGeometry();
+        using (var ctx = headGeo.Open())
+        {
+            ctx.BeginFigure(p1, true, true);
+            ctx.LineTo(p2, true, false);
+            ctx.LineTo(p3, true, false);
+        }
+        headGeo.Freeze();
+        dc.DrawGeometry(brush, null, headGeo);
+    }
+
+    /// <summary>
+    /// Losslessly exports the base capture at exact native physical pixel resolution.
+    /// Fast-paths untouched captures directly from the raw BGRA32 buffer (zero resampling, bit-exact).
+    /// </summary>
+    public BitmapSource ExportFlattened(bool addBackdropFrame = false, int framePadding = 48, double cornerRadius = 14)
+    {
+        if (_baseFrame is null)
+            throw new InvalidOperationException("No base frame loaded.");
+
+        CommitInlineText();
+
+        // Bit-exact fast path: zero WPF rasterization or color/rounding drift when unmodified!
+        if (_items.Count == 0 && !addBackdropFrame)
+            return FrameBitmapBridge.ToBitmapSource(_baseFrame);
+
+        bool prevOcr = ShowOcrOverlay;
+        var prevSel = _selectedItem;
+        ShowOcrOverlay = false;
+        _selectedItem = null;
+
+        try
+        {
+            int imgW = _baseFrame.Width;
+            int imgH = _baseFrame.Height;
+
+            var dv = new DrawingVisual();
+            // Keep underlying 1:1 captured pixels razor-sharp with zero bilinear softening
+            RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.NearestNeighbor);
+            using (var dc = dv.RenderOpen())
+            {
+                if (addBackdropFrame)
+                {
+                    int totalW = imgW + framePadding * 2;
+                    int totalH = imgH + framePadding * 2;
+                    var grad = new LinearGradientBrush(
+                        System.Windows.Media.Color.FromRgb(17, 24, 39),
+                        System.Windows.Media.Color.FromRgb(30, 41, 82),
+                        new System.Windows.Point(0, 0),
+                        new System.Windows.Point(1, 1));
+                    dc.DrawRectangle(grad, null, new Rect(0, 0, totalW, totalH));
+
+                    // Subtle accent glow orb top-left
+                    var radial = new RadialGradientBrush(
+                        System.Windows.Media.Color.FromArgb(65, 56, 189, 248),
+                        System.Windows.Media.Color.FromArgb(0, 56, 189, 248));
+                    dc.DrawEllipse(radial, null, new System.Windows.Point(totalW * 0.15, totalH * 0.12), totalW * 0.55, totalH * 0.55);
+
+                    // Drop shadow card
+                    dc.DrawRoundedRectangle(
+                        new SolidColorBrush(System.Windows.Media.Color.FromArgb(115, 0, 0, 0)),
+                        null,
+                        new Rect(framePadding, framePadding + 10, imgW, imgH),
+                        cornerRadius, cornerRadius);
+
+                    dc.PushTransform(new TranslateTransform(framePadding, framePadding));
+                    dc.PushClip(new RectangleGeometry(new Rect(0, 0, imgW, imgH), cornerRadius, cornerRadius));
+                    dc.DrawImage(_baseBitmap, new Rect(0, 0, imgW, imgH));
+                    foreach (var item in _items)
+                        RenderItem(dc, item, isDraft: false);
+                    dc.Pop();
+                    dc.Pop();
+
+                    // Hairline specular border
+                    dc.DrawRoundedRectangle(
+                        null,
+                        new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 255, 255, 255)), 1.5),
+                        new Rect(framePadding, framePadding, imgW, imgH),
+                        cornerRadius, cornerRadius);
+                }
+                else
+                {
+                    dc.DrawImage(_baseBitmap, new Rect(0, 0, imgW, imgH));
+                    foreach (var item in _items)
+                        RenderItem(dc, item, isDraft: false);
+                }
+            }
+
+            int outW = addBackdropFrame ? imgW + framePadding * 2 : imgW;
+            int outH = addBackdropFrame ? imgH + framePadding * 2 : imgH;
+            return FrameBitmapBridge.RenderVisual(dv, outW, outH);
+        }
+        finally
+        {
+            ShowOcrOverlay = prevOcr;
+            _selectedItem = prevSel;
+            InvalidateVisual();
+        }
+    }
+}

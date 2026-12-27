@@ -1,0 +1,56 @@
+<Window x:Class="ShotSense.App.Windows.ScrollCaptureHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotSense Scroll Capture"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="252" Height="390">
+    <Border x:Name="Card" Margin="10" Background="#F40F1522" BorderBrush="#38BDF8" BorderThickness="1.2"
+            CornerRadius="14" Padding="12" MouseLeftButtonDown="OnDrag">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="8" Opacity="0.6" />
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource IconScroll}" Stroke="#38BDF8" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,7,0" />
+                    <TextBlock Text="Scroll Capture" Foreground="#F1F5F9" FontSize="13" FontWeight="SemiBold" />
+                </StackPanel>
+                <TextBlock x:Name="InfoText" Text="Scroll down inside region, or tap Auto-Scroll." Foreground="#94A3B8" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0" />
+            </StackPanel>
+
+            <!-- Live stitched thumbnail preview -->
+            <Border Grid.Row="1" Background="#080C14" BorderBrush="#263348" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                    <Image x:Name="PreviewImage" Stretch="Uniform" VerticalAlignment="Top" />
+                </ScrollViewer>
+            </Border>
+
+            <TextBlock x:Name="SizeText" Grid.Row="2" Text="Height: 0 px  •  1 frame"
+                       Foreground="#38BDF8" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8" HorizontalAlignment="Center" />
+
+            <StackPanel Grid.Row="3">
+                <Button x:Name="BtnAutoScroll" Style="{StaticResource GhostButton}" Content="Start Auto-Scroll" Margin="0,0,0,6" Click="OnAutoScrollClick" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Style="{StaticResource PrimaryButton}" Content="Finish &amp; Edit" Margin="0,0,6,0" Click="OnFinishClick" />
+                    <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="Cancel" Click="OnCancelClick" />
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>
