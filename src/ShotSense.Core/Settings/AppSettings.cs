@@ -37,6 +37,7 @@ public sealed class AppSettings
     public string ColorPalettePreset { get; set; } = ColorPalettePresets.DefaultPresetId; // Built-in id or "Custom"
     public CustomColorPalette CustomPalette { get; set; } = ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
     public string GlassMode { get; set; } = "Auto";   // Auto | Glass | Solid
+    public int GlassTransparencyPercent { get; set; } = 16; // 0 = completely opaque, 100 = completely transparent
     public string MotionMode { get; set; } = "Auto";  // Auto | Reduced
 
     // Recording (default MAX possible quality; MP4 H.264 & 8-bit GIF89a are honestly labelled lossy)
@@ -176,6 +177,7 @@ public sealed class AppSettings
         OcrQualityPreset = QualityProfiles.GetOcr(OcrQualityPreset).Id;
         ThumbnailQualityPreset = QualityProfiles.GetThumbnail(ThumbnailQualityPreset).Id;
         DefaultBlurMode = QualityProfiles.GetRedaction(DefaultBlurMode).Mode;
+        GlassTransparencyPercent = Math.Clamp(GlassTransparencyPercent, 0, 100);
 
         CustomPalette ??= ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
         CustomPalette.NormalizeAll(ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark);

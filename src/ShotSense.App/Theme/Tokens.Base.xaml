@@ -33,12 +33,12 @@
     <Thickness x:Key="Pad.Card">16</Thickness>
     <Thickness x:Key="Pad.Pill">8,4</Thickness>
 
-    <!-- Corner Radii -->
-    <CornerRadius x:Key="Radius.Control">8</CornerRadius>
-    <CornerRadius x:Key="Radius.Card">12</CornerRadius>
-    <CornerRadius x:Key="Radius.Popover">12</CornerRadius>
-    <CornerRadius x:Key="Radius.Window">16</CornerRadius>
-    <CornerRadius x:Key="Radius.Pill">20</CornerRadius>
+    <!-- Corner Radii (soft, rounded Liquid Glass theme) -->
+    <CornerRadius x:Key="Radius.Control">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Card">20</CornerRadius>
+    <CornerRadius x:Key="Radius.Popover">20</CornerRadius>
+    <CornerRadius x:Key="Radius.Window">24</CornerRadius>
+    <CornerRadius x:Key="Radius.Pill">28</CornerRadius>
 
     <!-- Control Heights -->
     <sys:Double x:Key="Size.ControlHeight">32</sys:Double>

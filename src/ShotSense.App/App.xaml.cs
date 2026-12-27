@@ -291,7 +291,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.5", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.6", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -397,18 +397,58 @@ public partial class App : System.Windows.Application
             PumpFrames(300);
             SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_quickmenu.png"));
 
-            // 7. Test QuickActionMenuWindow with floating bubble hidden!
-            var quickMenu = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
-            quickMenu.Show();
+            // 7. Test QuickActionMenuWindow with floating bubble hidden in Light + Custom Orange mode!
+            var quickMenuLight = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
+            quickMenuLight.Show();
             PumpFrames(450);
-            SnapWindow(quickMenu, Path.Combine(outDir, "07_quick_menu_popup.png"));
-            log.Add("07_QuickMenu=CAPTURED");
+            SnapWindow(quickMenuLight, Path.Combine(outDir, "07_quick_menu_popup.png"));
+            quickMenuLight.HighlightActionForPreview("Ocr");
+            PumpFrames(260);
+            SnapWindow(quickMenuLight, Path.Combine(outDir, "07b_quick_menu_light_active.png"));
+            try { quickMenuLight.Close(); } catch { }
 
-            log.Add($"UI_STATUS={(applyHit && persistedOrange ? "PASS" : "FAIL")}");
+            // 8. Switch back to default Midnight Teal Dark mode & capture Quick Menu at 0% (Opaque), 16% (Default), 55%, and 100% (Transparent)!
+            settings.ThemeMode = "Dark";
+            settings.ColorPalettePreset = ColorPalettePresets.DefaultPresetId;
+            settings.GlassTransparencyPercent = 16;
+            ThemeService.Apply(settings);
+            PumpFrames(200);
+            var quickMenuDark = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
+            quickMenuDark.Show();
+            PumpFrames(450);
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "09_quick_menu_dark_idle.png"));
+            quickMenuDark.HighlightActionForPreview("RecordMp4");
+            PumpFrames(300);
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "10_quick_menu_dark_hover.png"));
+
+            // Test Transparency Slider LIVE (0% = Opaque, 55% = Glass, 100% = Completely Transparent)
+            var tSlider = (System.Windows.Controls.Slider)hub.FindName("GlassTransparencySlider");
+            tSlider.Value = 0;
+            PumpFrames(300);
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "11_quick_menu_0_opaque.png"));
+            tSlider.Value = 55;
+            PumpFrames(300);
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "12_quick_menu_55_glass.png"));
+            tSlider.Value = 100;
+            PumpFrames(300);
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "13_quick_menu_100_transparent.png"));
+
+            // Check settings persistence of slider value & capture Settings Appearance view showing slider!
+            tSlider.Value = 42;
+            PumpFrames(350);
+            settingsScroller.ScrollToVerticalOffset(0);
+            PumpFrames(280);
+            SnapWindow(hub, Path.Combine(outDir, "14_hub_settings_transparency_slider.png"));
+            var reloadedSlider = AppSettings.Load(tempSettingsPath);
+            bool sliderPersisted = reloadedSlider.GlassTransparencyPercent == 42;
+            log.Add($"TransparencySlider_Persisted={reloadedSlider.GlassTransparencyPercent}%, OK={sliderPersisted}");
+            log.Add($"07_QuickMenu=CAPTURED ({quickMenuDark.ActualWidth:0}x{quickMenuDark.ActualHeight:0})");
+
+            log.Add($"UI_STATUS={(applyHit && persistedOrange && sliderPersisted ? "PASS" : "FAIL")}");
             File.WriteAllLines(reportPath, log);
-            try { quickMenu.Close(); } catch { }
+            try { quickMenuDark.Close(); } catch { }
             try { hub.Close(); } catch { }
-            Environment.Exit(applyHit && persistedOrange ? 0 : 1);
+            Environment.Exit(applyHit && persistedOrange && sliderPersisted ? 0 : 1);
         }
         catch (Exception ex)
         {

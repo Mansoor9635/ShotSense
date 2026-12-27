@@ -37,11 +37,22 @@ public static class WindowBackdropService
         int useDark = ThemeService.IsDarkActive ? 1 : 0;
         Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, sizeof(int));
 
-        // Hardware rounded corners on Windows 11 (zero software drop-shadow cost)
+        // Hardware rounded corners on Windows 11 (zero software drop-shadow cost).
+        // Skip DWM rounding/borders on transparent layered popups so Windows never draws a rectangular frame behind rounded UI.
         if (GlassCapabilityService.IsWindows11OrNewer)
         {
-            int corner = Win32Native.DWMWCP_ROUND;
-            Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            if (kind == BackdropKind.None && window.AllowsTransparency)
+            {
+                int noRound = Win32Native.DWMWCP_DONOTROUND;
+                Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref noRound, sizeof(int));
+                int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+                Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
+            }
+            else
+            {
+                int corner = Win32Native.DWMWCP_ROUND;
+                Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            }
         }
 
         // System backdrop material (or clean solid fallback)

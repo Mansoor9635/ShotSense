@@ -62,7 +62,7 @@ public static class ThemeService
                 IsDarkActive = ColorPalettePresets.IsDarkColor(palette.Window);
 
             ActivePalette = palette;
-            loaded = BuildThemeDictionary(palette, IsDarkActive, isCustom);
+            loaded = BuildThemeDictionary(palette, IsDarkActive, isCustom, settings.GlassTransparencyPercent);
         }
 
         var dicts = app.Resources.MergedDictionaries;
@@ -88,10 +88,14 @@ public static class ThemeService
         ThemeChanged?.Invoke();
     }
 
-    private static ResourceDictionary BuildThemeDictionary(CustomColorPalette p, bool isDark, bool isCustom)
+    private static ResourceDictionary BuildThemeDictionary(CustomColorPalette p, bool isDark, bool isCustom, int glassTransparencyPercent)
     {
         var d = new ResourceDictionary();
         d["__ShotSenseDynamicTheme"] = true;
+
+        double transparency = Math.Clamp(glassTransparencyPercent, 0, 100) / 100.0;
+        double opacityFactor = 1.0 - transparency;
+        byte glassAlpha = (byte)Math.Round(255.0 * opacityFactor);
 
         string surfaceHover = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.08 : 0.06);
         string surfacePressed = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.14 : 0.11);
@@ -103,8 +107,8 @@ public static class ThemeService
 
         var canvas = Parse(p.Canvas);
         var window = Parse(p.Window);
-        // Keep custom window colours crisp & unmistakable while preserving gentle Mica blend on defaults
-        var windowMica = WithAlpha(window, isCustom ? (byte)0xEB : (isDark ? (byte)0xCC : (byte)0xD6));
+        // Slider directly drives liquid glass opacity: 0% = 255 (opaque), 100% = 0 (completely transparent).
+        var windowMica = WithAlpha(window, glassAlpha);
         var surface = Parse(p.Surface);
         var hover = Parse(surfaceHover);
         var pressed = Parse(surfacePressed);
@@ -113,12 +117,12 @@ public static class ThemeService
         var border = Parse(p.Border);
         var bSubtle = isDark ? System.Windows.Media.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x1A, 0x0F, 0x17, 0x2A);
         var bStrong = Parse(borderStrong);
-        var glassTint = WithAlpha(Parse(ColorPalettePresets.BlendHex(p.Surface, p.Window, 0.35)), isDark ? (byte)0xBA : (byte)0xC4);
-        var glassSolid = WithAlpha(elev, isDark ? (byte)0xF2 : (byte)0xF7);
-        var glassEdgeTop = isDark ? System.Windows.Media.Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);
-        var glassEdgeBottom = isDark ? System.Windows.Media.Color.FromArgb(0x66, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x1F, 0x0F, 0x17, 0x2A);
-        var sheenTop = isDark ? System.Windows.Media.Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF);
-        var sheenMid = isDark ? System.Windows.Media.Color.FromArgb(0x05, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF);
+        var glassTint = WithAlpha(Parse(ColorPalettePresets.BlendHex(p.Surface, p.Window, 0.35)), glassAlpha);
+        var glassSolid = WithAlpha(elev, glassAlpha);
+        var glassEdgeTop = isDark ? System.Windows.Media.Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF);
+        var glassEdgeBottom = isDark ? System.Windows.Media.Color.FromArgb(0x66, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x24, 0x0F, 0x17, 0x2A);
+        var sheenTop = System.Windows.Media.Color.FromArgb((byte)Math.Round((isDark ? 0x26 : 0x4E) * opacityFactor), 0xFF, 0xFF, 0xFF);
+        var sheenMid = System.Windows.Media.Color.FromArgb((byte)Math.Round((isDark ? 0x08 : 0x14) * opacityFactor), 0xFF, 0xFF, 0xFF);
         var scrim = isDark ? System.Windows.Media.Color.FromArgb(0x59, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x38, 0x0F, 0x17, 0x2A);
         var shadow = isDark ? Colors.Black : System.Windows.Media.Color.FromRgb(0x0F, 0x17, 0x2A);
 
@@ -138,7 +142,7 @@ public static class ThemeService
         var successTint = WithAlpha(success, isDark ? (byte)0x29 : (byte)0x1C);
         var warning = Parse(p.Warning);
         var warningTint = WithAlpha(warning, isDark ? (byte)0x29 : (byte)0x1C);
-        var popupBg = WithAlpha(surface, isDark ? (byte)0xF4 : (byte)0xF7);
+        var popupBg = WithAlpha(surface, glassAlpha);
 
         void Set(string key, System.Windows.Media.Color c)
         {
@@ -197,14 +201,15 @@ public static class ThemeService
         var glassSheen = new LinearGradientBrush(
             new GradientStopCollection
             {
-                new(isDark ? System.Windows.Media.Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF), 0),
-                new(isDark ? System.Windows.Media.Color.FromArgb(0x04, 0xFF, 0xFF, 0xFF) : System.Windows.Media.Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF), 0.48),
-                new(isDark ? System.Windows.Media.Color.FromArgb(0x10, 0x00, 0x00, 0x00) : System.Windows.Media.Color.FromArgb(0x0A, 0x0F, 0x17, 0x2A), 1)
+                new(sheenTop, 0),
+                new(sheenMid, 0.45),
+                new(System.Windows.Media.Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1)
             },
             new System.Windows.Point(0, 0),
             new System.Windows.Point(0, 1));
         glassSheen.Freeze();
         d["Brush.GlassSheen"] = glassSheen;
+        d["Double.GlassOpacity"] = opacityFactor;
 
         var inputBrush = new SolidColorBrush(inputBg);
         inputBrush.Freeze();

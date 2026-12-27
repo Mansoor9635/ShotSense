@@ -9,7 +9,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize">
-    <Border Margin="10" Style="{StaticResource GlassSurface}" CornerRadius="16"
+    <Border Margin="10" Style="{StaticResource GlassSurface}" CornerRadius="24"
             Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.42" Color="Black" />
@@ -37,7 +37,7 @@
                           Padding="16,0,16,4">
                 <StackPanel>
                     <!-- 2D Saturation / Value Picker Area -->
-                    <Border x:Name="SvHost" Height="176" CornerRadius="10" ClipToBounds="True"
+                    <Border x:Name="SvHost" Height="176" CornerRadius="14" ClipToBounds="True"
                             BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
                             Cursor="Cross" Margin="0,0,0,10"
                             SizeChanged="OnPickerSurfaceSizeChanged"

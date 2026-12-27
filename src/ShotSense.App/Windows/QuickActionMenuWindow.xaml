@@ -11,53 +11,152 @@
         SizeToContent="WidthAndHeight"
         KeyDown="OnWindowKeyDown"
         Deactivated="OnWindowDeactivated">
-    <Grid Margin="14">
-        <Border x:Name="MenuShell" Width="420" Style="{StaticResource GlassSurface}"
-                Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
-                CornerRadius="20" Padding="16"
-                RenderTransformOrigin="0.5,0.5">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.42" Color="Black" />
-            </Border.Effect>
-            <StackPanel>
-                <!-- Header -->
-                <Grid Margin="2,0,0,10">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource Brush.Accent}" Margin="0,0,9,0">
-                            <TextBlock Text="{StaticResource Glyph.Bolt}" FontFamily="{StaticResource Font.Icons}"
-                                       FontSize="13" Foreground="{DynamicResource Brush.TextOnAccent}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+    <Window.Resources>
+        <Style x:Key="QuickHeroTile" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="18"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                         </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Quick Screen Menu" FontFamily="{StaticResource Font.Display}"
-                                       FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                            <TextBlock Text="Perform any task right over your live screen" FontSize="10"
-                                       Foreground="{DynamicResource Brush.TextMuted}" />
-                        </StackPanel>
-                    </StackPanel>
-                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="24"
-                            HorizontalAlignment="Right" ToolTip="Close (Esc)" Click="OnCloseClick">
-                        <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="9" />
-                    </Button>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfacePressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="QuickListRow" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="8,0,8,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="QuickFooterButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="7,3" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Generous transparent shadow margin so WPF shadow never clips to a square edge -->
+    <Grid Margin="22" Background="Transparent">
+        <Grid x:Name="MenuShell" Width="264" RenderTransformOrigin="0.5,0.5">
+            <!-- Dedicated shadow + surface layer keeps child text razor-sharp ClearType -->
+            <Border Background="{DynamicResource Brush.PopupBg}"
+                    BorderBrush="{DynamicResource Brush.GlassEdge}"
+                    BorderThickness="1"
+                    CornerRadius="26"
+                    SnapsToDevicePixels="True">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.30" Color="Black" />
+                </Border.Effect>
+            </Border>
+
+            <!-- Soft top hairline specular sheen scales with transparency (zero film at 100% transparent) -->
+            <Border Margin="1" CornerRadius="25,25,0,0" IsHitTestVisible="False" VerticalAlignment="Top" Height="46"
+                    Background="{DynamicResource Brush.GlassSheen}" />
+
+            <!-- Minimal Floating Content -->
+            <StackPanel Margin="8,8,8,7">
+                <!-- Quick Capture Hero Strip (4 compact pills) -->
+                <UniformGrid x:Name="HeroStrip" Columns="4" Margin="0,0,0,6" />
+
+                <!-- Hairline separator -->
+                <Border Height="1" Margin="8,0,8,5" Background="{DynamicResource Brush.BorderSubtle}" />
+
+                <!-- Dynamic Action List with spring-driven sliding highlight pill -->
+                <Grid x:Name="ListHost" Background="Transparent" MouseLeave="OnListMouseLeave">
+                    <Border x:Name="ActiveHighlightPill"
+                            Height="34"
+                            CornerRadius="17"
+                            VerticalAlignment="Top"
+                            HorizontalAlignment="Stretch"
+                            Background="{DynamicResource Brush.SurfaceHover}"
+                            BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                            BorderThickness="1"
+                            Opacity="0"
+                            IsHitTestVisible="False">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="HighlightPillTransform" Y="0" />
+                        </Border.RenderTransform>
+                    </Border>
+                    <StackPanel x:Name="ActionsList" />
                 </Grid>
 
-                <!-- 10 Instant Action Cards -->
-                <UniformGrid x:Name="ActionsGrid" Columns="2" Margin="0,0,-6,6" />
-
-                <!-- Footer Quick Links -->
-                <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Margin="2,4,2,0" Padding="0,8,0,0">
+                <!-- Ultra-minimal dynamic footer -->
+                <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                        Margin="6,6,6,0" Padding="2,6,0,1">
                     <Grid>
-                        <TextBlock Text="Press key or Esc to close" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="10,4" FontSize="10.5"
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
+                            <Ellipse x:Name="StatusDot" Width="5.5" Height="5.5"
+                                     Fill="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DynamicHintText"
+                                       Text="ShotSense · Esc"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource Brush.TextMuted}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Style="{StaticResource QuickFooterButton}"
+                                HorizontalAlignment="Right"
+                                ToolTip="Open ShotSense Hub (H)"
                                 Click="OnOpenHubClick">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{StaticResource Glyph.Home}" FontFamily="{StaticResource Font.Icons}" FontSize="11" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Open Hub" VerticalAlignment="Center" />
+                                <TextBlock Text="{StaticResource Glyph.Home}" FontFamily="{StaticResource Font.Icons}"
+                                           FontSize="10.5" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Hub" FontSize="10.5" FontWeight="Medium" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                     </Grid>
                 </Border>
             </StackPanel>
-        </Border>
+        </Grid>
     </Grid>
 </Window>

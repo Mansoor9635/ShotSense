@@ -64,6 +64,7 @@ public partial class MainHubWindow : Window
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (Border Swatch, TextBox HexBox)> _colorEditors = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _deleteUndoTimer;
+    private readonly DispatcherTimer _transparencySaveTimer;
     private DateTime _deleteUndoDeadlineUtc;
     private const double UndoDurationMs = 5000.0;
     private string _pendingThemeMode = "System";
@@ -115,6 +116,12 @@ public partial class MainHubWindow : Window
 
         _deleteUndoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _deleteUndoTimer.Tick += OnDeleteUndoCountdownTick;
+        _transparencySaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _transparencySaveTimer.Tick += (_, _) =>
+        {
+            _transparencySaveTimer.Stop();
+            _settings.Save();
+        };
 
         BuildHotkeyInputs();
         BuildPaletteSwatchesStrip();
@@ -132,9 +139,18 @@ public partial class MainHubWindow : Window
             StartHeroPrismAnimation();
             PlayCaptureCascade();
         };
-        Closed += (_, _) => _deleteUndoTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _deleteUndoTimer.Stop();
+            if (_transparencySaveTimer.IsEnabled)
+            {
+                _transparencySaveTimer.Stop();
+                _settings.Save();
+            }
+        };
         ThemeService.ThemeChanged += () => Dispatcher.BeginInvoke(() =>
         {
+            _pendingThemeMode = _settings.ThemeMode;
             WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
             UpdateHeaderSubtitle();
             HighlightThemeModeButtons();
@@ -415,6 +431,8 @@ public partial class MainHubWindow : Window
             HighlightThemeModeButtons();
             SelectComboText(GlassModeBox, _settings.GlassMode);
             SelectComboText(MotionModeBox, _settings.MotionMode);
+            GlassTransparencySlider.Value = Math.Clamp(_settings.GlassTransparencyPercent, 0, 100);
+            UpdateGlassTransparencyLabel(_settings.GlassTransparencyPercent);
             SelectComboText(DelayBox, _settings.CaptureDelaySeconds.ToString());
             SelectComboText(CountdownBox, _settings.RecordingCountdownSeconds.ToString());
 
@@ -436,7 +454,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.5"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.6"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -1100,10 +1118,34 @@ public partial class MainHubWindow : Window
         SettingsSavedLabel.Text = "Shortcuts reset — click Save preferences to apply.";
     }
 
+    private void OnGlassTransparencyChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingUi) return;
+        int pct = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        _settings.GlassTransparencyPercent = pct;
+        UpdateGlassTransparencyLabel(pct);
+        ThemeService.Apply(_settings);
+        _transparencySaveTimer.Stop();
+        _transparencySaveTimer.Start();
+    }
+
+    private void UpdateGlassTransparencyLabel(int pct)
+    {
+        GlassTransparencyLabel.Text = pct switch
+        {
+            0 => "0% · Opaque",
+            100 => "100% · Transparent",
+            _ => $"{pct}%"
+        };
+    }
+
     private void OnSaveSettingsClick(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(SaveFolderBox.Text))
             _settings.SaveFolder = SaveFolderBox.Text.Trim();
+
+        _transparencySaveTimer.Stop();
+        _settings.GlassTransparencyPercent = Math.Clamp((int)Math.Round(GlassTransparencySlider.Value), 0, 100);
 
         _settings.ThemeMode = _pendingThemeMode;
         _settings.ColorPalettePreset = (PalettePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? ColorPalettePresets.DefaultPresetId;
