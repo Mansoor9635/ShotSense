@@ -54,11 +54,22 @@ public static class FrameBitmapBridge
         encoder.Save(fs);
     }
 
+    public static void SaveTiffLossless(BitmapSource bitmap, string filePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+        var encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        encoder.Save(fs);
+    }
+
     public static void SaveBitmap(BitmapSource bitmap, string filePath)
     {
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
         if (ext == ".jpg" || ext == ".jpeg")
             SaveJpeg(bitmap, filePath, quality: 100);
+        else if (ext == ".tif" || ext == ".tiff")
+            SaveTiffLossless(bitmap, filePath);
         else
             SavePng(bitmap, filePath);
     }

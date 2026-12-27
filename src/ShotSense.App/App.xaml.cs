@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Effects;
@@ -8,6 +10,7 @@ using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App;
 
@@ -135,6 +138,53 @@ public partial class App : System.Windows.Application
             // 7. OCR check
             var langs = OcrService.GetAvailableLanguages();
             lines.Add($"OcrLanguages={string.Join(",", langs.Select(l => l.Tag))}");
+
+            // 8. Liquid Glass HLSL shader + DWM capability + fast snapshot benchmark
+            var settings = new AppSettings();
+            lines.Add($"GlassStatus={GlassCapabilityService.GetStatusSummary(settings)}");
+            lines.Add($"HlslShaderSupported={LiquidGlassShaderEffect.IsSupported}");
+
+            var benchSw = Stopwatch.StartNew();
+            var vb = Win32Native.GetVirtualScreenBounds();
+            var winTargets = WindowEnumerator.EnumerateVisibleWindows();
+            var snap = capturer.CaptureRegion(vb.Left, vb.Top, vb.Width, vb.Height, timeoutMs: 80);
+            benchSw.Stop();
+            lines.Add($"SnapshotAndEnumMs={benchSw.ElapsedMilliseconds}");
+            lines.Add($"FullFrame={snap.Width}x{snap.Height}, EnumCount={winTargets.Count}");
+
+            // 9. Blur & Bicubic resize & ScrollStitcher micro-benchmarks
+            var blurSw = Stopwatch.StartNew();
+            var blurredBench = PixelEffects.ApplyGaussianBlur(snap.Crop(0, 0, Math.Min(640, snap.Width), Math.Min(480, snap.Height)), 16);
+            blurSw.Stop();
+            lines.Add($"Blur640x480Ms={blurSw.ElapsedMilliseconds}, BlurPx={blurredBench.Width}x{blurredBench.Height}");
+
+            // 10. Verify zero clashes across all unique Ctrl+Alt+Shift global hotkeys
+            var hotkeyParams = new System.Windows.Interop.HwndSourceParameters("ShotSenseVerifyHotkeys") { Width = 0, Height = 0, WindowStyle = 0 };
+            using (var host = new System.Windows.Interop.HwndSource(hotkeyParams))
+            {
+                int okCount = 0;
+                var clashes = new List<string>();
+                int idx = 1;
+                foreach (var (k, chord) in AppSettings.CreateDefaultHotkeys())
+                {
+                    if (DisplayTopology.TryParseHotkey(chord, out uint mods, out uint vk))
+                    {
+                        if (Win32Native.RegisterHotKey(host.Handle, 8500 + idx, mods, vk))
+                        {
+                            okCount++;
+                            Win32Native.UnregisterHotKey(host.Handle, 8500 + idx);
+                        }
+                        else
+                        {
+                            clashes.Add($"{k}={chord}");
+                        }
+                    }
+                    idx++;
+                }
+                lines.Add($"UniqueHotkeysRegistered={okCount}/10");
+                if (clashes.Count > 0)
+                    lines.Add($"HotkeyClashes={string.Join(",", clashes)}");
+            }
 
             lines.Add("STATUS=PASS");
             File.WriteAllLines(reportPath, lines);

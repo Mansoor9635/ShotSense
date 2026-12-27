@@ -5,27 +5,37 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
+using ShotSense.Core.Capture;
+using ShotSense.Core.Native;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
 public partial class PinnedWindow : Window
 {
     private readonly BitmapSource _bitmap;
+    private readonly AppSettings _settings;
     private readonly Action<BitmapSource> _onEditRequested;
     private readonly Action<BitmapSource> _onOcrRequested;
     private readonly Action _onCloseAll;
     private readonly Func<string, string> _nextOutputPath;
+    private readonly DispatcherTimer _badgeTimer;
     private readonly double _baseWidth;
     private readonly double _baseHeight;
-    private readonly DispatcherTimer _badgeTimer;
 
     private double _zoom = 1.0;
     private double _opacityVal = 1.0;
+    private bool _resizing;
+    private System.Windows.Point _resizeStartScreen;
+    private double _resizeStartWidth;
+    public bool IsClickThrough { get; private set; }
 
     public PinnedWindow(
         BitmapSource bitmap,
         string title,
+        AppSettings settings,
         Func<string, string> nextOutputPath,
         Action<BitmapSource> onEditRequested,
         Action<BitmapSource> onOcrRequested,
@@ -34,15 +44,15 @@ public partial class PinnedWindow : Window
         InitializeComponent();
 
         _bitmap = bitmap;
+        _settings = settings;
         _nextOutputPath = nextOutputPath;
         _onEditRequested = onEditRequested;
         _onOcrRequested = onOcrRequested;
         _onCloseAll = onCloseAll;
         Title = title;
 
-        // Scale huge pins sensibly to fit nicely while staying crisp
-        double maxW = SystemParameters.PrimaryScreenWidth * 0.55;
-        double maxH = SystemParameters.PrimaryScreenHeight * 0.55;
+        double maxW = SystemParameters.PrimaryScreenWidth * 0.52;
+        double maxH = SystemParameters.PrimaryScreenHeight * 0.52;
         double fit = Math.Min(1.0, Math.Min(maxW / bitmap.PixelWidth, maxH / bitmap.PixelHeight));
         _baseWidth = Math.Max(80, bitmap.PixelWidth * fit);
         _baseHeight = Math.Max(60, bitmap.PixelHeight * fit);
@@ -50,9 +60,9 @@ public partial class PinnedWindow : Window
         PinImage.Source = bitmap;
         PinImage.Width = _baseWidth;
         PinImage.Height = _baseHeight;
-        RenderOptions.SetBitmapScalingMode(PinImage, Math.Abs(fit - 1.0) < 0.001 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        UpdateScalingMode();
 
-        _badgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
+        _badgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
         _badgeTimer.Tick += (_, _) =>
         {
             _badgeTimer.Stop();
@@ -61,40 +71,106 @@ public partial class PinnedWindow : Window
 
         Loaded += (_, _) =>
         {
-            Left = Math.Max(40, (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2);
-            Top = Math.Max(40, (SystemParameters.PrimaryScreenHeight - ActualHeight) / 2);
-            SpringAnimator.Shared.SpringPopIn(FrameBorder, 0.72, 18, 0, SpringConfig.Bouncy);
+            WindowBackdropService.SetExcludedFromCapture(this, _settings.ExcludeOwnUiFromCapture);
+
+            // Center on the monitor containing the cursor (mixed-DPI & negative-coordinate safe!)
+            Win32Native.GetCursorPos(out var pt);
+            var mon = DisplayTopology.GetMonitorInfoForPoint(pt.X, pt.Y);
+            var src = PresentationSource.FromVisual(this);
+            double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? mon.DpiScaleX;
+            double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? mon.DpiScaleY;
+
+            int cx = mon.WorkRect.Left + (mon.WorkRect.Width - (int)(ActualWidth * dpiX)) / 2;
+            int cy = mon.WorkRect.Top + (mon.WorkRect.Height - (int)(ActualHeight * dpiY)) / 2;
+            var clamped = DisplayTopology.ClampIntoWorkArea(cx, cy, (int)(ActualWidth * dpiX), (int)(ActualHeight * dpiY), mon.WorkRect);
+            Left = clamped.X / dpiX;
+            Top = clamped.Y / dpiY;
+
+            SpringAnimator.Shared.SpringPopIn(FrameBorder, 0.78, 12, 0, SpringConfig.Bouncy);
         };
     }
 
+    public void SetClickThrough(bool enable)
+    {
+        IsClickThrough = enable;
+        WindowBackdropService.SetClickThrough(this, enable);
+        if (enable)
+        {
+            HoverBar.Visibility = Visibility.Collapsed;
+            FrameBorder.Opacity = Math.Min(_opacityVal, 0.68);
+            ShowBadge("Click-through ON · Ctrl+Alt+Shift+P or Tray to unlock");
+        }
+        else
+        {
+            FrameBorder.Opacity = _opacityVal;
+            ShowBadge("Unlocked");
+        }
+    }
+
+    private void OnEnableClickThrough(object sender, RoutedEventArgs e) => SetClickThrough(true);
+
     private void OnHostMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
+        if (IsClickThrough) return;
         HoverBar.Visibility = Visibility.Visible;
-        SpringAnimator.Shared.SpringPopIn(HoverBar, 0.85, -8, 0, SpringConfig.Snappy);
+        SpringAnimator.Shared.SpringPopIn(HoverBar, 0.88, -6, 0, SpringConfig.Snappy);
     }
 
     private void OnHostMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        HoverBar.Visibility = Visibility.Collapsed;
+        if (!_resizing)
+            HoverBar.Visibility = Visibility.Collapsed;
     }
 
     private void OnDragWindow(object sender, MouseButtonEventArgs e)
     {
+        if (_resizing || IsClickThrough) return;
         if (e.LeftButton == MouseButtonState.Pressed)
             DragMove();
     }
 
-    private void OnDoubleClick(object sender, MouseButtonEventArgs e)
+    private void OnResizeDown(object sender, MouseButtonEventArgs e)
     {
-        _onEditRequested(_bitmap);
+        _resizing = true;
+        _resizeStartScreen = PointToScreen(e.GetPosition(this));
+        _resizeStartWidth = PinImage.Width;
+        ResizeGrip.CaptureMouse();
+        e.Handled = true;
     }
+
+    private void OnResizeMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_resizing) return;
+        var cur = PointToScreen(e.GetPosition(this));
+        var src = PresentationSource.FromVisual(this);
+        double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dx = (cur.X - _resizeStartScreen.X) / dpiX;
+        double newW = Math.Clamp(_resizeStartWidth + dx, 80, Math.Max(400, _bitmap.PixelWidth * 3));
+        _zoom = newW / _baseWidth;
+        PinImage.Width = _baseWidth * _zoom;
+        PinImage.Height = _baseHeight * _zoom;
+        UpdateScalingMode();
+        ShowBadge($"{Math.Round(PinImage.Width)} × {Math.Round(PinImage.Height)}");
+    }
+
+    private void OnResizeUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_resizing) return;
+        _resizing = false;
+        ResizeGrip.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void OnDoubleClick(object sender, MouseButtonEventArgs e) => _onEditRequested(_bitmap);
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (IsClickThrough) return;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             _opacityVal = Math.Clamp(_opacityVal + (e.Delta > 0 ? 0.08 : -0.08), 0.22, 1.0);
             FrameBorder.Opacity = _opacityVal;
+            OpacitySlider.Value = _opacityVal;
             ShowBadge($"Opacity {Math.Round(_opacityVal * 100)}%");
             return;
         }
@@ -102,9 +178,21 @@ public partial class PinnedWindow : Window
         _zoom = Math.Clamp(_zoom * (e.Delta > 0 ? 1.1 : 0.91), 0.25, 3.5);
         PinImage.Width = _baseWidth * _zoom;
         PinImage.Height = _baseHeight * _zoom;
-        bool isExact1To1 = Math.Abs(PinImage.Width - _bitmap.PixelWidth) < 0.5 && Math.Abs(PinImage.Height - _bitmap.PixelHeight) < 0.5;
-        RenderOptions.SetBitmapScalingMode(PinImage, isExact1To1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        UpdateScalingMode();
         ShowBadge($"{Math.Round(_zoom * 100)}%");
+    }
+
+    private void OnOpacitySliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (FrameBorder is null || IsClickThrough) return;
+        _opacityVal = e.NewValue;
+        FrameBorder.Opacity = _opacityVal;
+    }
+
+    private void UpdateScalingMode()
+    {
+        bool exact1To1 = Math.Abs(PinImage.Width - _bitmap.PixelWidth) < 0.5 && Math.Abs(PinImage.Height - _bitmap.PixelHeight) < 0.5;
+        RenderOptions.SetBitmapScalingMode(PinImage, exact1To1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
     }
 
     private void ShowBadge(string text)
@@ -118,7 +206,7 @@ public partial class PinnedWindow : Window
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         FrameBitmapBridge.CopyToClipboard(_bitmap);
-        ShowBadge("Copied");
+        ShowBadge("Copied lossless PNG");
     }
 
     private void OnOcrClick(object sender, RoutedEventArgs e) => _onOcrRequested(_bitmap);
@@ -141,9 +229,11 @@ public partial class PinnedWindow : Window
     {
         _zoom = 1.0;
         _opacityVal = 1.0;
+        OpacitySlider.Value = 1.0;
         PinImage.Width = _baseWidth;
         PinImage.Height = _baseHeight;
         FrameBorder.Opacity = 1.0;
+        UpdateScalingMode();
         ShowBadge("Reset 100%");
     }
 

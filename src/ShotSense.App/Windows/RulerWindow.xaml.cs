@@ -56,8 +56,9 @@ public partial class RulerWindow : Window
     {
         TicksCanvas.Children.Clear();
         double len = _vertical ? RulerBar.Height : RulerBar.Width;
-        var minor = new SolidColorBrush(System.Windows.Media.Color.FromArgb(140, 148, 163, 184));
-        var major = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
+        var minor = (System.Windows.Media.Brush)FindResource("Brush.TextMuted");
+        var major = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var textBrush = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
 
         for (int p = 0; p <= (int)len; p += 10)
         {
@@ -75,8 +76,8 @@ public partial class RulerWindow : Window
                 var lbl = new TextBlock
                 {
                     Text = p.ToString(CultureInfo.InvariantCulture),
-                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225)),
-                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    Foreground = textBrush,
+                    FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
                     FontSize = 9.5
                 };
                 if (_vertical)

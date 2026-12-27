@@ -1,0 +1,29 @@
+using ShotSense.Core.Settings;
+
+namespace ShotSense.App.Services;
+
+/// <summary>
+/// Central reduced-motion gate honouring Windows accessibility ClientAreaAnimation
+/// and the user's ShotSense MotionMode setting.
+/// </summary>
+public static class MotionPolicy
+{
+    public static string OverrideMode { get; set; } = "Auto"; // Auto | Reduced
+
+    public static bool ShouldReduceMotion
+    {
+        get
+        {
+            if (string.Equals(OverrideMode, "Reduced", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return !System.Windows.SystemParameters.ClientAreaAnimation ||
+                   System.Windows.SystemParameters.HighContrast;
+        }
+    }
+
+    public static void SyncFromSettings(AppSettings settings)
+    {
+        OverrideMode = settings.MotionMode;
+    }
+}

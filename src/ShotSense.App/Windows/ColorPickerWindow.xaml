@@ -9,59 +9,72 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         KeyDown="OnKeyDown">
-    <Grid x:Name="RootGrid" Cursor="Cross"
+    <Grid x:Name="RootGrid" Cursor="Cross" UseLayoutRounding="True" SnapsToDevicePixels="True"
           MouseMove="OnMouseMove"
           MouseLeftButtonDown="OnLeftClick"
           MouseRightButtonDown="OnRightClick">
         <Image x:Name="BackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
 
-        <!-- Floating hint pill -->
-        <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
-                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
-                CornerRadius="18" Padding="14,7" IsHitTestVisible="False">
-            <TextBlock Foreground="#E2E8F0" FontSize="12"
-                       Text="Click = copy HEX  •  Shift+Click = RGB  •  Right-Click = HSL  •  Esc to close" />
+        <!-- Quiet top hint pill -->
+        <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,16,0,0"
+                Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="14,6" IsHitTestVisible="False">
+            <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}"
+                       Text="Click = copy HEX  ·  Shift+Click = RGB  ·  Right-Click = HSL  ·  Esc to close" />
         </Border>
 
-        <!-- Magnified 15x15 Color Loupe & Format Inspector -->
+        <!-- Liquid-Glass Magnified 15× Loupe & WCAG Contrast Inspector -->
         <Border x:Name="InspectorCard" HorizontalAlignment="Left" VerticalAlignment="Top"
-                Background="#F40F1522" BorderBrush="#38BDF8" BorderThickness="1.3"
-                CornerRadius="12" Padding="8" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="8" Opacity="0.6" />
-            </Border.Effect>
-            <StackPanel>
-                <Grid Width="135" Height="135">
-                    <Image x:Name="ZoomImage" Width="135" Height="135" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                    <Rectangle Width="9" Height="9" Stroke="White" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Rectangle Width="11" Height="11" Stroke="Black" StrokeThickness="0.8" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Grid>
+                Style="{StaticResource GlassSurface}" CornerRadius="14" Padding="8" IsHitTestVisible="False">
+            <StackPanel Width="184">
+                <Border CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
+                    <Grid Width="168" Height="130">
+                        <Image x:Name="ZoomImage" Width="168" Height="130" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <Rectangle Width="10" Height="10" Stroke="White" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Rectangle Width="12" Height="12" Stroke="Black" StrokeThickness="0.8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
 
-                <Grid Margin="0,8,0,4">
+                <Grid Margin="0,8,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="ColorSwatch" Grid.Column="0" Width="34" Height="34" CornerRadius="7"
-                            BorderBrush="#64748B" BorderThickness="1" Margin="0,0,8,0" />
+                    <Border x:Name="ColorSwatch" Grid.Column="0" Width="32" Height="32" CornerRadius="8"
+                            BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Margin="0,0,8,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="HexText" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Text="#38BDF8" />
-                        <TextBlock x:Name="ContrastText" Foreground="#94A3B8" FontFamily="Consolas" FontSize="10" Text="vs W: 2.1:1" />
+                        <TextBlock x:Name="HexText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                                   FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Text="#0067C0" />
+                        <TextBlock x:Name="RgbText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                                   FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" Text="rgb(0, 103, 192)" />
                     </StackPanel>
                 </Grid>
 
-                <TextBlock x:Name="RgbText" Foreground="#CBD5E1" FontFamily="Consolas" FontSize="10.5" Text="rgb(56, 189, 248)" />
-                <TextBlock x:Name="HslText" Foreground="#94A3B8" FontFamily="Consolas" FontSize="10" Text="hsl(198°, 93%, 60%)" />
-                <TextBlock x:Name="CmykText" Foreground="#64748B" FontFamily="Consolas" FontSize="10" Text="cmyk(77%, 24%, 0%, 3%)" />
+                <TextBlock x:Name="HslText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                           FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,6" Text="hsl(208°, 100%, 38%)" />
+
+                <!-- WCAG AA/AAA Contrast Pass/Fail Badges -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="WcagWhiteBadge" Grid.Column="0" CornerRadius="6" Padding="6,3" Margin="0,0,3,0">
+                        <TextBlock x:Name="WcagWhiteText" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                                   Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" Text="W 4.9 AA" />
+                    </Border>
+                    <Border x:Name="WcagBlackBadge" Grid.Column="1" CornerRadius="6" Padding="6,3" Margin="3,0,0,0">
+                        <TextBlock x:Name="WcagBlackText" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                                   Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" Text="B 4.3 Fail" />
+                    </Border>
+                </Grid>
             </StackPanel>
         </Border>
 
-        <!-- Recent Color History Pill -->
-        <Border x:Name="HistoryPill" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22"
-                Background="#EB0E1420" BorderBrush="#2A364B" BorderThickness="1"
-                CornerRadius="12" Padding="10,6" IsHitTestVisible="False">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Recent" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <!-- Recent Swatches Pill (one-click copy!) -->
+        <Border x:Name="HistoryPill" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,20"
+                Style="{StaticResource GlassSurface}" CornerRadius="14" Padding="10,6">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Recent" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <StackPanel x:Name="RecentSwatchesPanel" Orientation="Horizontal" />
             </StackPanel>
         </Border>

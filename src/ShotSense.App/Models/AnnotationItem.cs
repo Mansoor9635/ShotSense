@@ -6,6 +6,7 @@ namespace ShotSense.App.Models;
 public enum AnnotationTool
 {
     Select,
+    Crop,
     Arrow,
     Line,
     Rectangle,
@@ -14,9 +15,9 @@ public enum AnnotationTool
     Highlighter,
     StepBadge,
     Text,
+    Redact,   // Recommended irreversible solid blackout
     Blur,
-    Pixelate,
-    Redact
+    Pixelate
 }
 
 public sealed class AnnotationItem

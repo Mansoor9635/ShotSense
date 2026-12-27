@@ -14,6 +14,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private nint _context;
     private nint _duplication;
     private nint _stagingTexture;
+    private int _stagingFormat = DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM;
     private int _outputWidth;
     private int _outputHeight;
     private Win32Native.RECT _outputBounds;
@@ -22,7 +23,10 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private CaptureFrame? _lastFrame;
 
     public bool IsDxgiActive => _available && _duplication != 0;
-    public string ActiveBackend => IsDxgiActive ? "DXGI Desktop Duplication (D3D11)" : "Win32 GDI BitBlt";
+    public bool IsHdrOutput => _stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    public string ActiveBackend => IsDxgiActive
+        ? (IsHdrOutput ? "DXGI Desktop Duplication (D3D11 HDR→sRGB)" : "DXGI Desktop Duplication (D3D11)")
+        : "Win32 GDI BitBlt";
     public Win32Native.RECT OutputBounds => _outputBounds;
     public string? LastError { get; private set; }
 
@@ -81,8 +85,52 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 hr = DxgiNative.DXGIDevice_GetAdapter(dxgiDevice, out adapter);
                 if (hr < 0) { LastError = $"GetAdapter failed (0x{hr:X8})."; ReleaseResources(); return false; }
 
-                hr = DxgiNative.DXGIAdapter_EnumOutputs(adapter, (uint)outputIndex, out output);
-                if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                hr = DxgiNative.DXGIObject_GetParent(adapter, DxgiNative.IID_IDXGIFactory1, out nint factory1);
+                if (hr >= 0 && factory1 != 0)
+                {
+                    try
+                    {
+                        // Walk all adapters/outputs so hybrid AMD+NVIDIA laptops locate secondary dGPU monitors too
+                        int targetIdx = Math.Max(0, outputIndex);
+                        int seen = 0;
+                        bool found = false;
+                        for (uint aIdx = 0; aIdx < 8 && !found; aIdx++)
+                        {
+                            if (DxgiNative.DXGIFactory1_EnumAdapters1(factory1, aIdx, out nint candidateAdapter) < 0)
+                                break;
+                            try
+                            {
+                                for (uint oIdx = 0; oIdx < 8; oIdx++)
+                                {
+                                    if (DxgiNative.DXGIAdapter_EnumOutputs(candidateAdapter, oIdx, out nint candidateOutput) < 0)
+                                        break;
+                                    if (seen == targetIdx)
+                                    {
+                                        output = candidateOutput;
+                                        found = true;
+                                        break;
+                                    }
+                                    DxgiNative.SafeRelease(ref candidateOutput);
+                                    seen++;
+                                }
+                            }
+                            finally
+                            {
+                                DxgiNative.SafeRelease(ref candidateAdapter);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        DxgiNative.SafeRelease(ref factory1);
+                    }
+                }
+
+                if (output == 0)
+                {
+                    hr = DxgiNative.DXGIAdapter_EnumOutputs(adapter, (uint)outputIndex, out output);
+                    if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                }
 
                 hr = DxgiNative.DXGIOutput_GetDesc(output, out var outDesc);
                 if (hr < 0) { LastError = $"IDXGIOutput.GetDesc failed (0x{hr:X8})."; ReleaseResources(); return false; }
@@ -191,9 +239,12 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 return _lastFrame;
             }
 
-            if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST || hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
+            if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST ||
+                hr == DxgiNative.DXGI_ERROR_DEVICE_REMOVED ||
+                hr == DxgiNative.DXGI_ERROR_DEVICE_RESET ||
+                hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
             {
-                LastError = $"DXGI access lost (0x{hr:X8}); reinitializing.";
+                LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing.";
                 if (!TryInitialize()) return null;
                 hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out _, out desktopResource);
             }
@@ -214,9 +265,29 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             {
                 DxgiNative.D3D11Texture2D_GetDesc(frameTexture, out var srcDesc);
                 if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
-                {
-                    // Display resolution changed dynamically
                     return null;
+
+                // Recreate staging texture dynamically if desktop format switches between SDR BGRA8 and HDR FP16
+                if (srcDesc.Format != _stagingFormat &&
+                    (srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM || srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT))
+                {
+                    DxgiNative.SafeRelease(ref _stagingTexture);
+                    var stDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
+                    {
+                        Width = (uint)_outputWidth,
+                        Height = (uint)_outputHeight,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = srcDesc.Format,
+                        SampleDesc = new DxgiNative.DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+                        Usage = DxgiNative.D3D11_USAGE_STAGING,
+                        BindFlags = 0,
+                        CPUAccessFlags = DxgiNative.D3D11_CPU_ACCESS_READ,
+                        MiscFlags = 0
+                    };
+                    if (DxgiNative.D3D11Device_CreateTexture2D(_device, stDesc, out _stagingTexture) < 0)
+                        return null;
+                    _stagingFormat = srcDesc.Format;
                 }
 
                 DxgiNative.D3D11Context_CopyResource(_context, _stagingTexture, frameTexture);
@@ -233,20 +304,34 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             try
             {
                 _lastFrame ??= new CaptureFrame(_outputWidth, _outputHeight);
-                int rowBytes = _outputWidth * 4;
                 byte* srcBase = (byte*)mapped.pData;
                 fixed (byte* dstBase = _lastFrame.Pixels)
                 {
-                    for (int y = 0; y < _outputHeight; y++)
+                    if (_stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
                     {
-                        Buffer.MemoryCopy(
-                            srcBase + y * mapped.RowPitch,
-                            dstBase + y * _lastFrame.Stride,
-                            rowBytes,
-                            rowBytes);
+                        // Fast LUT-backed IEEE FP16 scRGB linear -> sRGB 8-bit conversion (zero MathF.Pow in hot loop)
+                        for (int y = 0; y < _outputHeight; y++)
+                        {
+                            CaptureFrame.ConvertHdrFp16RowToBgra8(
+                                (ushort*)(srcBase + (long)y * mapped.RowPitch),
+                                dstBase + (long)y * _lastFrame.Stride,
+                                _outputWidth);
+                        }
+                    }
+                    else
+                    {
+                        long rowBytes = (long)_outputWidth * 4;
+                        for (int y = 0; y < _outputHeight; y++)
+                        {
+                            Buffer.MemoryCopy(
+                                srcBase + (long)y * mapped.RowPitch,
+                                dstBase + (long)y * _lastFrame.Stride,
+                                rowBytes,
+                                rowBytes);
+                        }
+                        _lastFrame.EnsureOpaqueAlpha();
                     }
                 }
-                _lastFrame.EnsureOpaqueAlpha();
                 return _lastFrame;
             }
             finally

@@ -46,13 +46,16 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     public bool ReadOnly { get; set; }
 
     public int AnnotationCount => _items.Count;
+    public bool HasRedactions => _items.Any(i => i.Tool is AnnotationTool.Redact or AnnotationTool.Blur or AnnotationTool.Pixelate);
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
     public CaptureFrame? BaseFrame => _baseFrame;
     public AnnotationItem? SelectedItem => _selectedItem;
+    public bool IsDirty => _items.Count > 0 || _undoStack.Count > 0;
 
     public event Action? StateChanged;
     public event Action<string>? OcrTextClicked;
+    public event Action<Rect>? CropRequested;
 
     public AnnotationCanvasControl()
     {
@@ -66,15 +69,46 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _overlayHost = host;
     }
 
-    public void SetBaseFrame(CaptureFrame frame)
+    public void SetBaseFrame(CaptureFrame frame, bool clearHistory = false)
     {
         _baseFrame = frame;
         _baseBitmap = FrameBitmapBridge.ToBitmapSource(frame);
         _effectCache.Clear();
+        if (clearHistory)
+        {
+            _items.Clear();
+            _undoStack.Clear();
+            _redoStack.Clear();
+            _selectedItem = null;
+        }
         Width = frame.Width;
         Height = frame.Height;
         InvalidateMeasure();
         InvalidateVisual();
+    }
+
+    public void ApplyCrop(Rect cropRect)
+    {
+        if (_baseFrame is null) return;
+        int x = Math.Clamp((int)Math.Floor(cropRect.X), 0, _baseFrame.Width - 1);
+        int y = Math.Clamp((int)Math.Floor(cropRect.Y), 0, _baseFrame.Height - 1);
+        int w = Math.Clamp((int)Math.Ceiling(cropRect.Width), 1, _baseFrame.Width - x);
+        int h = Math.Clamp((int)Math.Ceiling(cropRect.Height), 1, _baseFrame.Height - y);
+        if (w < 4 || h < 4) return;
+
+        var cropped = _baseFrame.Crop(x, y, w, h);
+        // Translate existing annotations cleanly into cropped coordinate space
+        for (int i = _items.Count - 1; i >= 0; i--)
+        {
+            _items[i].Translate(-x, -y);
+            if (!_items[i].Bounds.IntersectsWith(new Rect(0, 0, w, h)))
+                _items.RemoveAt(i);
+        }
+        _effectCache.Clear();
+        _undoStack.Clear();
+        _redoStack.Clear();
+        SetBaseFrame(cropped);
+        StateChanged?.Invoke();
     }
 
     public void SetOcrOverlay(OcrExtractionResult? result, bool show)
@@ -334,12 +368,28 @@ public sealed class AnnotationCanvasControl : FrameworkElement
 
         if (valid)
         {
+            if (_activeDraft.Tool == AnnotationTool.Crop)
+            {
+                var cropRect = _activeDraft.Bounds;
+                _activeDraft = null;
+                InvalidateVisual();
+                CropRequested?.Invoke(cropRect);
+                return;
+            }
             PushUndoSnapshot();
             _items.Add(_activeDraft);
+            TrimEffectCache();
             StateChanged?.Invoke();
         }
         _activeDraft = null;
         InvalidateVisual();
+    }
+
+    private void TrimEffectCache()
+    {
+        var liveIds = _items.Select(i => i.Id).ToHashSet();
+        foreach (var stale in _effectCache.Keys.Where(k => !liveIds.Contains(k)).ToList())
+            _effectCache.Remove(stale);
     }
 
     private void SpawnInlineTextBox(System.Windows.Point pt)
@@ -586,8 +636,19 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 DrawEffectRect(dc, item, isDraft);
                 break;
 
+            case AnnotationTool.Crop:
+                var cropPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(76, 163, 255)), 1.5)
+                {
+                    DashStyle = new DashStyle([5, 3], 0)
+                };
+                dc.DrawRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 76, 163, 255)), cropPen, item.Bounds);
+                break;
+
             case AnnotationTool.Redact:
-                dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 15, 22)), null, item.Bounds, 3, 3);
+                // Sharp 100% opaque pixel-aligned blackout rectangle — zero corner bleed!
+                var rb = item.Bounds;
+                var snapped = new Rect(Math.Floor(rb.X), Math.Floor(rb.Y), Math.Ceiling(rb.Width), Math.Ceiling(rb.Height));
+                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, snapped);
                 break;
         }
     }

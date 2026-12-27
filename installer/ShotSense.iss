@@ -1,9 +1,9 @@
 ; ShotSense Windows Installer (Inno Setup 6)
-; Build via: installer\build-installer.ps1  or  ISCC.exe installer\ShotSense.iss
+; Installer-only distribution — compiled from temporary staging folder (no portable version shipped).
 
 #define MyAppName "ShotSense"
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "ShotSense"
+#define MyAppPublisher "Mansoor9635"
 #define MyAppExeName "ShotSense.exe"
 #define MyAppMutex "Local\ShotSense_SingleInstance_Mutex"
 #define MyAppId "{{E7A93B2C-6F4D-4B1E-9C8A-5D2F1E0A74B9}"
@@ -33,7 +33,7 @@ WizardStyle=modern
 AppMutex={#MyAppMutex}
 CloseApplications=yes
 CloseApplicationsFilter=ShotSense.exe
-RestartApplications=no
+RestartApplications=yes
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Setup
@@ -46,15 +46,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Start ShotSense minimized to the system tray when I sign in"; GroupDescription: "Startup options:"
 
 [Files]
-Source: "..\publish\ShotSense\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\obj\installer-stage\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Comment: "Advanced screenshot, OCR, annotation, and recording toolkit"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Advanced screenshot, OCR, annotation, and recording toolkit"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Comment: "Lossless screenshot, OCR, annotation, and recording toolkit"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Lossless screenshot, OCR, annotation, and recording toolkit"
 
 [Registry]
-; Optional launch-minimized-to-tray on Windows sign-in (removed automatically on uninstall via uninsdeletevalue)
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]

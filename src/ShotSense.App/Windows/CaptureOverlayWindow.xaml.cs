@@ -5,9 +5,11 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ShotSense.App.Models;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Native;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
@@ -26,30 +28,42 @@ public sealed record CaptureOverlayResult(
     BitmapSource FlattenedBitmap,
     Win32Native.RECT ScreenRect,
     IReadOnlyList<AnnotationItem> Annotations,
-    string Action); // "Copy" | "Save" | "Pin" | "Ocr" | "Expand" | "Region"
+    string Action); // "Copy" | "Save" | "Pin" | "Ocr" | "Expand" | "Region" | "Full"
 
 public partial class CaptureOverlayWindow : Window
 {
-    private static readonly string[] PaletteHex = ["#38BDF8", "#F43F5E", "#10B981", "#F59E0B", "#A855F7", "#FFFFFF", "#0F172A"];
+    private static readonly string[] CalmSwatches = ["#4CA3FF", "#E5484D", "#30A46C", "#E59D1C", "#FFFFFF", "#111827"];
 
     private readonly CaptureFrame _virtualFrame;
+    private readonly BitmapSource _virtualBitmap;
     private readonly Win32Native.RECT _virtualBounds;
     private readonly IReadOnlyList<WindowTarget> _windows;
-    private readonly CaptureMode _mode;
-    private readonly bool _showFloatingToolbar;
-    private readonly System.Windows.Media.Color _defaultColor;
+    private readonly AppSettings _settings;
+    private CaptureMode _mode;
     private double _dpiScaleX = 1.0;
     private double _dpiScaleY = 1.0;
 
-    private bool _isWindowMode;
     private bool _isDragging;
     private bool _isFinalized;
+    private bool _isDraggingToolbar;
     private System.Windows.Point _dragStartDip;
+    private System.Windows.Point _toolbarDragOffset;
     private Rect _selectionDip = Rect.Empty;
     private WindowTarget? _hoveredWindow;
-    private WriteableBitmap? _loupeBitmap;
-    private AnnotationTool? _activeInlineTool;
-    private Button? _activeToolButton;
+
+    // Reusable loupe buffer (zero GC allocations on MouseMove!)
+    private const int LoupeRadius = 7;
+    private const int LoupePatch = LoupeRadius * 2 + 1;
+    private readonly byte[] _loupeBuffer = new byte[LoupePatch * LoupePatch * 4];
+    private readonly WriteableBitmap _loupeBitmap = new(LoupePatch, LoupePatch, 96, 96, PixelFormats.Bgra32, null);
+
+    private string? _activeGroup;
+    private AnnotationTool _activeDrawTool = AnnotationTool.Arrow;
+    private AnnotationTool _activeRedactTool = AnnotationTool.Redact; // Recommended default for secrets
+    private bool _measuring;
+    private System.Windows.Point _measureStart;
+    private LiquidGlassShaderEffect? _toolbarShader;
+
     private SpringTracker? _toolbarXTracker;
     private SpringTracker? _toolbarYTracker;
 
@@ -60,26 +74,25 @@ public partial class CaptureOverlayWindow : Window
         Win32Native.RECT virtualBounds,
         IReadOnlyList<WindowTarget> windows,
         CaptureMode mode,
-        bool showFloatingToolbar = true,
-        string defaultColorHex = "#38BDF8")
+        AppSettings settings)
     {
         InitializeComponent();
 
         _virtualFrame = virtualFrame;
+        _virtualBitmap = FrameBitmapBridge.ToBitmapSource(_virtualFrame);
         _virtualBounds = virtualBounds;
         _windows = windows;
         _mode = mode;
-        _showFloatingToolbar = showFloatingToolbar;
-        _defaultColor = FrameBitmapBridge.ParseHexColor(defaultColorHex, System.Windows.Media.Color.FromRgb(56, 189, 248));
-        _isWindowMode = mode == CaptureMode.Window;
+        _settings = settings;
 
-        BackdropImage.Source = FrameBitmapBridge.ToBitmapSource(_virtualFrame);
+        BackdropImage.Source = _virtualBitmap;
+        LoupeImage.Source = _loupeBitmap;
         InlineCanvas.AttachInlineTextHost(InlineCanvasHost);
-        InlineCanvas.StrokeColor = _defaultColor;
+        InlineCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(
+            settings.DefaultAnnotationColor,
+            System.Windows.Media.Color.FromRgb(76, 163, 255));
+        InlineCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 36);
         InlineCanvas.StateChanged += () => BtnUndo.IsEnabled = InlineCanvas.CanUndo;
-
-        BuildSwatches();
-        AttachToolbarHoverSprings();
 
         Loaded += OnLoaded;
     }
@@ -98,79 +111,59 @@ public partial class CaptureOverlayWindow : Window
         Width = _virtualBounds.Width / _dpiScaleX;
         Height = _virtualBounds.Height / _dpiScaleY;
 
+        HighlightModePill();
         UpdateScrim(Rect.Empty);
-        UpdateHintText();
+        BtnUndo.IsEnabled = false;
+
+        // Attach subtle spring hover to primary toolbar controls
+        foreach (var btn in ToolbarRow.Children.OfType<Button>())
+            SpringAnimator.Shared.AttachHoverSpring(btn, btn == BtnCopy ? 1.03 : 1.06);
+
+        SpringAnimator.Shared.SpringPopIn(ModePill, 0.9, -12, 0, SpringConfig.FloatingToolbar);
         Activate();
         Focus();
-
-        // Entrance pop for instruction pill
-        SpringAnimator.Shared.SpringPopIn(HintPill, 0.88, -14, 0, SpringConfig.FloatingToolbar);
-        BtnUndo.IsEnabled = false;
     }
 
-    private void BuildSwatches()
+    private void HighlightModePill()
     {
-        SwatchPanel.Children.Clear();
-        foreach (var hex in PaletteHex)
-        {
-            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.Cyan);
-            var btn = new Button
-            {
-                Width = 20,
-                Height = 20,
-                Margin = new Thickness(2.5, 0, 2.5, 0),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Background = new SolidColorBrush(col),
-                BorderBrush = col == _defaultColor ? System.Windows.Media.Brushes.White : new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
-                BorderThickness = new Thickness(col == _defaultColor ? 2.2 : 1),
-                Tag = col
-            };
-            var template = new ControlTemplate(typeof(Button));
-            var border = new FrameworkElementFactory(typeof(Border));
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
-            border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-            border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-            border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-            template.VisualTree = border;
-            btn.Template = template;
-            btn.Click += (_, _) =>
-            {
-                InlineCanvas.StrokeColor = col;
-                foreach (Button other in SwatchPanel.Children.OfType<Button>())
-                {
-                    bool active = Equals(other.Tag, col);
-                    other.BorderBrush = active ? System.Windows.Media.Brushes.White : new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
-                    other.BorderThickness = new Thickness(active ? 2.2 : 1);
-                }
-            };
-            SpringAnimator.Shared.AttachHoverSpring(btn, 1.2);
-            SwatchPanel.Children.Add(btn);
-        }
-    }
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
+        var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
 
-    private void AttachToolbarHoverSprings()
-    {
-        foreach (var child in ToolbarButtonsPanel.Children.OfType<Button>())
+        string targetTag = _mode switch
         {
-            if (child != BtnCopy)
-                SpringAnimator.Shared.AttachHoverSpring(child, 1.14);
-            else
-                SpringAnimator.Shared.AttachHoverSpring(child, 1.05);
-        }
-    }
-
-    private void UpdateHintText()
-    {
-        HintText.Text = _mode switch
-        {
-            CaptureMode.Ocr => "OCR Snip: drag around text to extract offline  •  Click window to snap  •  Esc to cancel",
-            CaptureMode.ScrollRegion => "Scroll Capture: select the scrollable area  •  Click window to snap  •  Esc to cancel",
-            CaptureMode.RecordMp4 => "MP4 Recording: select recording region  •  Click window to snap  •  Esc to cancel",
-            CaptureMode.RecordGif => "GIF Recording: select recording region  •  Click window to snap  •  Esc to cancel",
-            _ => _isWindowMode
-                ? "Window Capture: click highlighted window  •  Space for Region  •  Esc to cancel"
-                : "Drag to select region  •  Click a window to snap  •  Space toggles mode  •  Esc to cancel"
+            CaptureMode.RecordGif => "RecordMp4",
+            _ => _mode.ToString()
         };
+
+        foreach (var btn in ModeButtonsPanel.Children.OfType<Button>())
+        {
+            bool active = string.Equals(btn.Tag as string, targetTag, StringComparison.OrdinalIgnoreCase);
+            btn.Background = active ? accent : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = active ? onAccent : primary;
+            if (btn.Content is TextBlock tb)
+                tb.Foreground = active ? onAccent : primary;
+        }
+    }
+
+    private void OnModeSwitchClick(object sender, RoutedEventArgs e)
+    {
+        if (_isFinalized || sender is not Button btn || btn.Tag is not string tag) return;
+
+        if (tag == "Full")
+        {
+            CaptureRecoveryStore.SaveAsync(_virtualFrame, "FullScreen");
+            Result = new CaptureOverlayResult(_virtualFrame, _virtualBitmap, _virtualBounds, [], "Full");
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        if (Enum.TryParse<CaptureMode>(tag, out var next))
+        {
+            _mode = next;
+            HighlightModePill();
+        }
     }
 
     private void OnOverlayMouseDown(object sender, MouseButtonEventArgs e)
@@ -190,7 +183,6 @@ public partial class CaptureOverlayWindow : Window
         if (_isFinalized) return;
 
         var pos = e.GetPosition(RootGrid);
-
         if (_isDragging)
         {
             double x = Math.Min(_dragStartDip.X, pos.X);
@@ -201,8 +193,7 @@ public partial class CaptureOverlayWindow : Window
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
                 double side = Math.Max(w, h);
-                w = side;
-                h = side;
+                w = side; h = side;
             }
 
             _selectionDip = new Rect(x, y, w, h);
@@ -211,13 +202,13 @@ public partial class CaptureOverlayWindow : Window
             return;
         }
 
-        // Hover window detection
-        int screenX = _virtualBounds.Left + (int)Math.Round(pos.X * _dpiScaleX);
-        int screenY = _virtualBounds.Top + (int)Math.Round(pos.Y * _dpiScaleY);
+        // Window hover detection (Z-order DWM bounds)
+        int screenX = _virtualBounds.Left + (int)Math.Floor(pos.X * _dpiScaleX);
+        int screenY = _virtualBounds.Top + (int)Math.Floor(pos.Y * _dpiScaleY);
         var hit = WindowEnumerator.FindWindowAt(_windows, screenX, screenY);
         _hoveredWindow = hit;
 
-        if (hit is not null)
+        if (hit is not null && (_mode == CaptureMode.Window || _mode == CaptureMode.Region || _mode == CaptureMode.Ocr))
         {
             var r = new Rect(
                 (hit.Bounds.Left - _virtualBounds.Left) / _dpiScaleX,
@@ -225,12 +216,13 @@ public partial class CaptureOverlayWindow : Window
                 hit.Bounds.Width / _dpiScaleX,
                 hit.Bounds.Height / _dpiScaleY);
             UpdateSelectionVisuals(r, isWindowHover: true);
-            WindowTagText.Text = string.IsNullOrEmpty(hit.ProcessName) ? hit.Title : $"{hit.ProcessName}  •  {Truncate(hit.Title, 44)}";
+            WindowTagText.Text = string.IsNullOrEmpty(hit.ProcessName)
+                ? Truncate(hit.Title, 44)
+                : $"{hit.ProcessName}  ·  {Truncate(hit.Title, 40)}";
             WindowTagPill.Visibility = Visibility.Visible;
             WindowTagPill.Margin = new Thickness(
-                Math.Clamp(r.Left + 8, 8, Math.Max(8, Width - 260)),
-                Math.Max(8, r.Top - 30),
-                0, 0);
+                Math.Clamp(r.Left + 4, 8, Math.Max(8, Width - 260)),
+                Math.Max(8, r.Top - 28), 0, 0);
         }
         else
         {
@@ -260,7 +252,7 @@ public partial class CaptureOverlayWindow : Window
                 _hoveredWindow.Bounds.Width / _dpiScaleX,
                 _hoveredWindow.Bounds.Height / _dpiScaleY);
         }
-        else if (_selectionDip.IsEmpty || _selectionDip.Width < 12 || _selectionDip.Height < 12)
+        else if (_selectionDip.IsEmpty || _selectionDip.Width < 8 || _selectionDip.Height < 8)
         {
             _selectionDip = Rect.Empty;
             UpdateScrim(Rect.Empty);
@@ -274,14 +266,10 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnOverlayRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (_isFinalized)
+        if (_isFinalized && _activeGroup is not null)
         {
-            // Exit active inline tool or cancel
-            if (_activeInlineTool is not null)
-            {
-                ClearActiveTool();
-                return;
-            }
+            CollapseMorphDrawer();
+            return;
         }
         Result = null;
         DialogResult = false;
@@ -291,62 +279,45 @@ public partial class CaptureOverlayWindow : Window
     private void FinalizeSelection()
     {
         var screenRect = DipToScreenRect(_selectionDip);
-        if (screenRect.Width < 8 || screenRect.Height < 8) return;
+        if (screenRect.Width < 4 || screenRect.Height < 4) return;
 
-        // Instant modes skip floating toolbar and return immediately
-        if (_mode is CaptureMode.ScrollRegion or CaptureMode.RecordMp4 or CaptureMode.RecordGif)
-        {
-            var crop = _virtualFrame.Crop(
-                screenRect.Left - _virtualBounds.Left,
-                screenRect.Top - _virtualBounds.Top,
-                screenRect.Width,
-                screenRect.Height);
-            Result = new CaptureOverlayResult(crop, FrameBitmapBridge.ToBitmapSource(crop), screenRect, [], "Region");
-            DialogResult = true;
-            Close();
-            return;
-        }
-
-        if (_mode == CaptureMode.Ocr)
-        {
-            var crop = _virtualFrame.Crop(
-                screenRect.Left - _virtualBounds.Left,
-                screenRect.Top - _virtualBounds.Top,
-                screenRect.Width,
-                screenRect.Height);
-            Result = new CaptureOverlayResult(crop, FrameBitmapBridge.ToBitmapSource(crop), screenRect, [], "Ocr");
-            DialogResult = true;
-            Close();
-            return;
-        }
-
-        if (!_showFloatingToolbar)
-        {
-            var crop = _virtualFrame.Crop(
-                screenRect.Left - _virtualBounds.Left,
-                screenRect.Top - _virtualBounds.Top,
-                screenRect.Width,
-                screenRect.Height);
-            Result = new CaptureOverlayResult(crop, FrameBitmapBridge.ToBitmapSource(crop), screenRect, [], "Copy");
-            DialogResult = true;
-            Close();
-            return;
-        }
-
-        // Enter live post-capture mode with signature SPRING-ANIMATED floating editing toolbar!
-        _isFinalized = true;
-        LoupeCard.Visibility = Visibility.Collapsed;
-        HintPill.Visibility = Visibility.Collapsed;
-        WindowTagPill.Visibility = Visibility.Collapsed;
-        UpdateSelectionVisuals(_selectionDip);
-
-        // Keep InlineCanvas in EXACT native physical pixel dimensions so ClipToBounds never crops HiDPI selections!
-        // Only the display RenderTransform maps native pixels onto the overlay DIP rect.
         var captured = _virtualFrame.Crop(
             screenRect.Left - _virtualBounds.Left,
             screenRect.Top - _virtualBounds.Top,
             screenRect.Width,
             screenRect.Height);
+
+        // Save to local recovery ring buffer immediately so a capture is never lost
+        CaptureRecoveryStore.SaveAsync(captured, $"{_mode} {captured.Width}x{captured.Height}");
+
+        if (_mode is CaptureMode.ScrollRegion or CaptureMode.RecordMp4 or CaptureMode.RecordGif or CaptureMode.Ocr)
+        {
+            Result = new CaptureOverlayResult(
+                captured,
+                FrameBitmapBridge.ToBitmapSource(captured),
+                screenRect,
+                [],
+                _mode == CaptureMode.Ocr ? "Ocr" : "Region");
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        if (!_settings.ShowFloatingToolbar)
+        {
+            Result = new CaptureOverlayResult(captured, FrameBitmapBridge.ToBitmapSource(captured), screenRect, [], "Copy");
+            DialogResult = true;
+            Close();
+            return;
+        }
+
+        _isFinalized = true;
+        LoupeCard.Visibility = Visibility.Collapsed;
+        ModePill.Visibility = Visibility.Collapsed;
+        WindowTagPill.Visibility = Visibility.Collapsed;
+        UpdateSelectionVisuals(_selectionDip);
+
+        // Keep InlineCanvas in EXACT native physical pixel space (zero HiDPI clipping/resampling!)
         InlineCanvas.SetBaseFrame(captured);
         InlineCanvas.Width = captured.Width;
         InlineCanvas.Height = captured.Height;
@@ -354,7 +325,7 @@ public partial class CaptureOverlayWindow : Window
         InlineCanvas.RenderTransform = new ScaleTransform(
             _selectionDip.Width / Math.Max(1, captured.Width),
             _selectionDip.Height / Math.Max(1, captured.Height));
-        InlineCanvas.IsHitTestVisible = false; // enabled as soon as a drawing tool is picked
+        InlineCanvas.IsHitTestVisible = false;
 
         InlineCanvasHost.Margin = new Thickness(_selectionDip.Left, _selectionDip.Top, 0, 0);
         InlineCanvasHost.Width = _selectionDip.Width;
@@ -363,113 +334,384 @@ public partial class CaptureOverlayWindow : Window
         InlineCanvasHost.VerticalAlignment = System.Windows.VerticalAlignment.Top;
         InlineCanvasHost.Visibility = Visibility.Visible;
 
-        ShowFloatingToolbarWithSpring(_selectionDip);
+        QuickMeasureCanvas.Margin = InlineCanvasHost.Margin;
+        QuickMeasureCanvas.Width = _selectionDip.Width;
+        QuickMeasureCanvas.Height = _selectionDip.Height;
+        QuickMeasureCanvas.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+        QuickMeasureCanvas.VerticalAlignment = System.Windows.VerticalAlignment.Top;
+
+        ShowFloatingToolbar(_selectionDip, screenRect);
     }
 
-    private void ShowFloatingToolbarWithSpring(Rect selDip)
+    private void ShowFloatingToolbar(Rect selDip, Win32Native.RECT screenRect)
     {
         FloatingToolbarHost.Visibility = Visibility.Visible;
-        FloatingToolbarStack.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-        double barW = Math.Max(520, FloatingToolbarStack.DesiredSize.Width);
-        double barH = 48;
+        FloatingToolbarContainer.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double barW = Math.Max(420, FloatingToolbarContainer.DesiredSize.Width);
+        double barH = Math.Max(42, FloatingToolbarContainer.DesiredSize.Height);
 
-        double targetX = Math.Clamp(selDip.Right - barW, 12, Math.Max(12, Width - barW - 12));
-        double belowY = selDip.Bottom + 12;
-        double aboveY = selDip.Top - barH - 14;
-        double targetY = (belowY + barH + 16 <= Height)
-            ? belowY
-            : (aboveY >= 12 ? aboveY : Math.Clamp(selDip.Bottom - barH - 12, 12, Height - barH - 12));
+        // Smart per-monitor work-area placement (handles mixed DPI, negative coordinates, and taskbar)
+        var mon = DisplayTopology.GetMonitorInfoForRect(screenRect);
+        double workLeft = (mon.WorkRect.Left - _virtualBounds.Left) / _dpiScaleX;
+        double workTop = (mon.WorkRect.Top - _virtualBounds.Top) / _dpiScaleY;
+        double workRight = (mon.WorkRect.Right - _virtualBounds.Left) / _dpiScaleX;
+        double workBottom = (mon.WorkRect.Bottom - _virtualBounds.Top) / _dpiScaleY;
 
-        _toolbarXTracker = SpringAnimator.Shared.CreateTracker(targetX, x => Canvas.SetLeft(FloatingToolbarStack, x), SpringConfig.FloatingToolbar);
-        _toolbarYTracker = SpringAnimator.Shared.CreateTracker(targetY, y => Canvas.SetTop(FloatingToolbarStack, y), SpringConfig.FloatingToolbar);
+        double targetX;
+        double targetY;
 
-        // Signature entrance spring on the toolbar pill itself
-        SpringAnimator.Shared.SpringPopIn(FloatingToolbarPill, fromScale: 0.72, offsetY: 26, delaySeconds: 0.0, config: SpringConfig.FloatingToolbar);
-
-        // Cascading staggered spring pop on every icon button!
-        int idx = 0;
-        foreach (var btn in ToolbarButtonsPanel.Children.OfType<Button>())
+        // 1. Prefer below selection
+        if (selDip.Bottom + 10 + barH <= workBottom - 6)
         {
-            double delay = Math.Min(0.24, idx * 0.015);
-            var scale = SpringAnimator.EnsureScaleTransform(btn);
-            var trans = SpringAnimator.EnsureTranslateTransform(btn);
-            btn.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-            SpringAnimator.Shared.Animate(0.55, 1.0, v => { scale.ScaleX = v; scale.ScaleY = v; }, SpringConfig.Bouncy, delay);
-            SpringAnimator.Shared.Animate(12.0, 0.0, v => trans.Y = v, SpringConfig.FloatingToolbar, delay);
-            idx++;
+            targetX = selDip.Right - barW;
+            targetY = selDip.Bottom + 10;
         }
-    }
-
-    private void OnToolClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button btn || btn.Tag is not string tag || !Enum.TryParse<AnnotationTool>(tag, out var tool))
-            return;
-
-        if (_activeInlineTool == tool)
+        // 2. Otherwise above selection
+        else if (selDip.Top - 10 - barH >= workTop + 6)
         {
-            ClearActiveTool();
-            return;
+            targetX = selDip.Right - barW;
+            targetY = selDip.Top - 10 - barH;
         }
-
-        _activeInlineTool = tool;
-        if (_activeToolButton is not null)
+        // 3. Otherwise right of selection
+        else if (selDip.Right + 10 + barW <= workRight - 6)
         {
-            _activeToolButton.Background = System.Windows.Media.Brushes.Transparent;
-            _activeToolButton.BorderBrush = System.Windows.Media.Brushes.Transparent;
+            targetX = selDip.Right + 10;
+            targetY = selDip.Top;
         }
-        _activeToolButton = btn;
-        btn.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 56, 189, 248));
-        btn.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
-
-        InlineCanvas.SetTool(tool);
-        InlineCanvas.IsHitTestVisible = true;
-        InlineCanvas.Cursor = System.Windows.Input.Cursors.Cross;
-
-        bool isEffect = tool is AnnotationTool.Blur or AnnotationTool.Pixelate;
-        bool showSub = tool != AnnotationTool.Redact;
-        if (showSub)
-        {
-            SwatchPanel.Visibility = isEffect ? Visibility.Collapsed : Visibility.Visible;
-            SubSliderLabel.Text = isEffect ? (tool == AnnotationTool.Blur ? "Blur" : "Mosaic") : "Size";
-            SubSlider.Minimum = isEffect ? 6 : 2;
-            SubSlider.Maximum = isEffect ? 40 : 18;
-            SubSlider.Value = isEffect ? InlineCanvas.EffectIntensity : InlineCanvas.Thickness;
-
-            if (SubToolbarPill.Visibility != Visibility.Visible)
-            {
-                SubToolbarPill.Visibility = Visibility.Visible;
-                SpringAnimator.Shared.SpringPopIn(SubToolbarPill, fromScale: 0.85, offsetY: -8, config: SpringConfig.Snappy);
-            }
-        }
+        // 4. Otherwise clamp safely inside work area bottom
         else
         {
-            SubToolbarPill.Visibility = Visibility.Collapsed;
+            targetX = selDip.Right - barW;
+            targetY = workBottom - barH - 12;
         }
+
+        targetX = Math.Clamp(targetX, workLeft + 8, Math.Max(workLeft + 8, workRight - barW - 8));
+        targetY = Math.Clamp(targetY, workTop + 8, Math.Max(workTop + 8, workBottom - barH - 8));
+
+        _toolbarXTracker = SpringAnimator.Shared.CreateTracker(targetX, x =>
+        {
+            Canvas.SetLeft(FloatingToolbarContainer, x);
+            UpdateToolbarGlassBackdrop(x, Canvas.GetTop(FloatingToolbarContainer));
+        }, SpringConfig.FloatingToolbar);
+
+        _toolbarYTracker = SpringAnimator.Shared.CreateTracker(targetY, y =>
+        {
+            Canvas.SetTop(FloatingToolbarContainer, y);
+            UpdateToolbarGlassBackdrop(Canvas.GetLeft(FloatingToolbarContainer), y);
+        }, SpringConfig.FloatingToolbar);
+
+        // Initial frosted glass backdrop behind capsule (GPU HLSL ps_3_0 shader!)
+        UpdateToolbarGlassBackdrop(targetX, targetY);
+
+        // Interruptible spring pop-in (never delays clicks!)
+        SpringAnimator.Shared.SpringPopIn(FloatingToolbarPill, fromScale: 0.82, offsetY: 16, config: SpringConfig.FloatingToolbar);
     }
 
-    private void ClearActiveTool()
+    private void UpdateToolbarGlassBackdrop(double xDip, double yDip)
     {
-        _activeInlineTool = null;
-        if (_activeToolButton is not null)
+        if (!GlassCapabilityService.ShouldUseGlass(_settings) || !LiquidGlassShaderEffect.IsSupported)
         {
-            _activeToolButton.Background = System.Windows.Media.Brushes.Transparent;
-            _activeToolButton.BorderBrush = System.Windows.Media.Brushes.Transparent;
-            _activeToolButton = null;
+            ToolbarBlurBackdrop.Visibility = Visibility.Collapsed;
+            return;
         }
+
+        double w = FloatingToolbarPill.ActualWidth > 0 ? FloatingToolbarPill.ActualWidth : 540;
+        double h = FloatingToolbarPill.ActualHeight > 0 ? FloatingToolbarPill.ActualHeight : 42;
+        int px = Math.Clamp((int)Math.Floor(xDip * _dpiScaleX), 0, _virtualFrame.Width - 1);
+        int py = Math.Clamp((int)Math.Floor(yDip * _dpiScaleY), 0, _virtualFrame.Height - 1);
+        int pw = Math.Clamp((int)Math.Ceiling(w * _dpiScaleX), 1, _virtualFrame.Width - px);
+        int ph = Math.Clamp((int)Math.Ceiling(h * _dpiScaleY), 1, _virtualFrame.Height - py);
+
+        var slice = _virtualFrame.Crop(px, py, pw, ph);
+        ToolbarBlurBackdrop.Width = w;
+        ToolbarBlurBackdrop.Height = h;
+        ToolbarBlurImage.Source = FrameBitmapBridge.ToBitmapSource(slice);
+
+        _toolbarShader ??= new LiquidGlassShaderEffect(w, h, blurRadiusPx: 3.2, refraction: 0.014);
+        _toolbarShader.UpdateDimensions(w, h, blurRadiusPx: 3.2, refraction: 0.014);
+        ToolbarBlurImage.Effect = _toolbarShader;
+        ToolbarBlurBackdrop.Visibility = Visibility.Visible;
+    }
+
+    // ---- Draggable Toolbar Grip ----
+    private void OnGripMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingToolbar = true;
+        var pos = e.GetPosition(FloatingToolbarHost);
+        double curX = Canvas.GetLeft(FloatingToolbarContainer);
+        double curY = Canvas.GetTop(FloatingToolbarContainer);
+        _toolbarDragOffset = new System.Windows.Point(pos.X - curX, pos.Y - curY);
+        DragGrip.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnGripMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_isDraggingToolbar) return;
+        var pos = e.GetPosition(FloatingToolbarHost);
+        double w = Math.Max(200, FloatingToolbarContainer.ActualWidth);
+        double h = Math.Max(40, FloatingToolbarContainer.ActualHeight);
+        double nx = Math.Clamp(pos.X - _toolbarDragOffset.X, 6, Math.Max(6, Width - w - 6));
+        double ny = Math.Clamp(pos.Y - _toolbarDragOffset.Y, 6, Math.Max(6, Height - h - 6));
+        _toolbarXTracker?.SnapTo(nx);
+        _toolbarYTracker?.SnapTo(ny);
+    }
+
+    private void OnGripMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingToolbar) return;
+        _isDraggingToolbar = false;
+        DragGrip.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    // ---- Morphing Inline Tool Options ----
+    private void OnGroupClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string group) return;
+        if (_activeGroup == group)
+        {
+            CollapseMorphDrawer();
+            return;
+        }
+        OpenMorphGroup(group);
+    }
+
+    private void OpenMorphGroup(string group)
+    {
+        _activeGroup = group;
+        MorphOptionsPanel.Children.Clear();
+        _measuring = group == "Measure";
+        QuickMeasureCanvas.Visibility = _measuring ? Visibility.Visible : Visibility.Collapsed;
+
+        HighlightActiveGroupButton();
+
+        switch (group)
+        {
+            case "Draw":
+                InlineCanvas.SetTool(_activeDrawTool);
+                InlineCanvas.IsHitTestVisible = true;
+                AddMiniToolChip("Arrow", AnnotationTool.Arrow, isDraw: true);
+                AddMiniToolChip("Line", AnnotationTool.Line, isDraw: true);
+                AddMiniToolChip("Rect", AnnotationTool.Rectangle, isDraw: true);
+                AddMiniToolChip("Oval", AnnotationTool.Ellipse, isDraw: true);
+                AddMiniToolChip("Pen", AnnotationTool.Pen, isDraw: true);
+                AddMiniToolChip("Hi", AnnotationTool.Highlighter, isDraw: true);
+                AddMiniToolChip("1·2", AnnotationTool.StepBadge, isDraw: true);
+                AddDivider();
+                AddColorDots();
+                break;
+
+            case "Text":
+                InlineCanvas.SetTool(AnnotationTool.Text);
+                InlineCanvas.IsHitTestVisible = true;
+                AddColorDots();
+                AddDivider();
+                AddSizeStepper(isFont: true);
+                break;
+
+            case "Redact":
+                InlineCanvas.SetTool(_activeRedactTool);
+                InlineCanvas.IsHitTestVisible = true;
+                AddMiniToolChip("Blackout ★", AnnotationTool.Redact, isDraw: false, "Best for secrets — irreversible pixel blackout");
+                AddMiniToolChip("Blur", AnnotationTool.Blur, isDraw: false, "Visual softening only (use Blackout for credentials)");
+                AddMiniToolChip("Pixelate", AnnotationTool.Pixelate, isDraw: false, "Mosaic effect (use Blackout for credentials)");
+                break;
+
+            case "Measure":
+                InlineCanvas.IsHitTestVisible = false;
+                QuickCalLine.Visibility = Visibility.Collapsed;
+                QuickCalBadge.Visibility = Visibility.Collapsed;
+                MorphOptionsPanel.Children.Add(new TextBlock
+                {
+                    Text = "Drag inside selection to measure",
+                    FontSize = 11,
+                    Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextSecondary"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 4, 0)
+                });
+                break;
+        }
+
+        MorphOptionsHost.Visibility = Visibility.Visible;
+        SpringAnimator.Shared.SpringPopIn(MorphOptionsHost, 0.88, 0, 0, SpringConfig.Snappy);
+        // Clamp toolbar cleanly inside screen after inline width morph!
+        FloatingToolbarContainer.UpdateLayout();
+        double curX = Canvas.GetLeft(FloatingToolbarContainer);
+        double curY = Canvas.GetTop(FloatingToolbarContainer);
+        double w = FloatingToolbarContainer.ActualWidth;
+        if (curX + w > Width - 8)
+            _toolbarXTracker?.SetTarget(Math.Max(8, Width - w - 8));
+        UpdateToolbarGlassBackdrop(curX, curY);
+    }
+
+    private void CollapseMorphDrawer()
+    {
+        _activeGroup = null;
+        _measuring = false;
+        QuickMeasureCanvas.Visibility = Visibility.Collapsed;
         InlineCanvas.CommitInlineText();
         InlineCanvas.IsHitTestVisible = false;
-        SubToolbarPill.Visibility = Visibility.Collapsed;
+        MorphOptionsHost.Visibility = Visibility.Collapsed;
+        HighlightActiveGroupButton();
     }
 
-    private void OnSubSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void HighlightActiveGroupButton()
     {
-        if (InlineCanvas is null) return;
-        if (_activeInlineTool is AnnotationTool.Blur or AnnotationTool.Pixelate)
-            InlineCanvas.EffectIntensity = e.NewValue;
-        else
-            InlineCanvas.Thickness = e.NewValue;
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var normal = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+
+        var map = new (Button Btn, string Key)[]
+        {
+            (BtnGroupDraw, "Draw"),
+            (BtnGroupText, "Text"),
+            (BtnGroupRedact, "Redact"),
+            (BtnGroupMeasure, "Measure")
+        };
+
+        foreach (var (btn, key) in map)
+        {
+            bool active = _activeGroup == key;
+            btn.Background = active ? accentTint : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = active ? accent : normal;
+        }
     }
 
+    private void AddMiniToolChip(string label, AnnotationTool tool, bool isDraw, string? tip = null)
+    {
+        bool selected = isDraw ? _activeDrawTool == tool : _activeRedactTool == tool;
+        var btn = new Button
+        {
+            Content = label,
+            FontSize = 11,
+            FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
+            Padding = new Thickness(7, 3, 7, 3),
+            Margin = new Thickness(1, 0, 1, 0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            BorderThickness = new Thickness(0),
+            ToolTip = tip,
+            Background = selected ? (System.Windows.Media.Brush)FindResource("Brush.AccentTint") : System.Windows.Media.Brushes.Transparent,
+            Foreground = selected ? (System.Windows.Media.Brush)FindResource("Brush.Accent") : (System.Windows.Media.Brush)FindResource("Brush.TextPrimary")
+        };
+        btn.Click += (_, _) =>
+        {
+            if (isDraw) _activeDrawTool = tool;
+            else _activeRedactTool = tool;
+            InlineCanvas.SetTool(tool);
+            OpenMorphGroup(isDraw ? "Draw" : "Redact");
+        };
+        MorphOptionsPanel.Children.Add(btn);
+    }
+
+    private void AddColorDots()
+    {
+        foreach (string hex in CalmSwatches)
+        {
+            var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
+            bool active = col == InlineCanvas.StrokeColor;
+            var btn = new Button
+            {
+                Width = 18,
+                Height = 18,
+                Margin = new Thickness(2, 0, 2, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Background = new SolidColorBrush(col),
+                BorderBrush = active ? System.Windows.Media.Brushes.White : (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
+                BorderThickness = new Thickness(active ? 2 : 1)
+            };
+            var tmpl = new ControlTemplate(typeof(Button));
+            var bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            tmpl.VisualTree = bd;
+            btn.Template = tmpl;
+            btn.Click += (_, _) =>
+            {
+                InlineCanvas.StrokeColor = col;
+                OpenMorphGroup(_activeGroup ?? "Draw");
+            };
+            MorphOptionsPanel.Children.Add(btn);
+        }
+    }
+
+    private void AddSizeStepper(bool isFont)
+    {
+        var minus = new Button { Content = "−", Width = 22, Height = 22, FontSize = 12, Style = (Style)FindResource("ToolbarIconButton") };
+        var lbl = new TextBlock
+        {
+            Text = isFont ? $"{InlineCanvas.FontSize:0}px" : $"{InlineCanvas.Thickness:0}px",
+            FontSize = 11,
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+            Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 4, 0)
+        };
+        var plus = new Button { Content = "+", Width = 22, Height = 22, FontSize = 12, Style = (Style)FindResource("ToolbarIconButton") };
+        minus.Click += (_, _) =>
+        {
+            if (isFont) InlineCanvas.FontSize = Math.Max(12, InlineCanvas.FontSize - 2);
+            else InlineCanvas.Thickness = Math.Max(1.5, InlineCanvas.Thickness - 1);
+            lbl.Text = isFont ? $"{InlineCanvas.FontSize:0}px" : $"{InlineCanvas.Thickness:0}px";
+        };
+        plus.Click += (_, _) =>
+        {
+            if (isFont) InlineCanvas.FontSize = Math.Min(48, InlineCanvas.FontSize + 2);
+            else InlineCanvas.Thickness = Math.Min(16, InlineCanvas.Thickness + 1);
+            lbl.Text = isFont ? $"{InlineCanvas.FontSize:0}px" : $"{InlineCanvas.Thickness:0}px";
+        };
+        MorphOptionsPanel.Children.Add(minus);
+        MorphOptionsPanel.Children.Add(lbl);
+        MorphOptionsPanel.Children.Add(plus);
+    }
+
+    private void AddDivider()
+    {
+        MorphOptionsPanel.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Width = 1,
+            Height = 16,
+            Fill = (System.Windows.Media.Brush)FindResource("Brush.Border"),
+            Margin = new Thickness(5, 0, 5, 0)
+        });
+    }
+
+    // ---- Quick Measure inside Selection ----
+    private void OnMeasureDown(object sender, MouseButtonEventArgs e)
+    {
+        _measureStart = e.GetPosition(QuickMeasureCanvas);
+        QuickCalLine.X1 = _measureStart.X; QuickCalLine.Y1 = _measureStart.Y;
+        QuickCalLine.X2 = _measureStart.X; QuickCalLine.Y2 = _measureStart.Y;
+        QuickCalLine.Visibility = Visibility.Visible;
+        QuickCalBadge.Visibility = Visibility.Visible;
+        QuickMeasureCanvas.CaptureMouse();
+    }
+
+    private void OnMeasureMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!QuickMeasureCanvas.IsMouseCaptured) return;
+        var p = e.GetPosition(QuickMeasureCanvas);
+        QuickCalLine.X2 = p.X;
+        QuickCalLine.Y2 = p.Y;
+        double dx = Math.Abs(p.X - _measureStart.X) * _dpiScaleX;
+        double dy = Math.Abs(p.Y - _measureStart.Y) * _dpiScaleY;
+        double d = Math.Sqrt(dx * dx + dy * dy);
+        double deg = Math.Atan2(p.Y - _measureStart.Y, p.X - _measureStart.X) * (180.0 / Math.PI);
+        QuickCalText.Text = $"{d:F1} px  ({dx:F0}×{dy:F0})  {deg:F0}°";
+        Canvas.SetLeft(QuickCalBadge, Math.Clamp((_measureStart.X + p.X) / 2 + 8, 4, Math.Max(4, QuickMeasureCanvas.Width - 150)));
+        Canvas.SetTop(QuickCalBadge, Math.Clamp((_measureStart.Y + p.Y) / 2 - 26, 4, Math.Max(4, QuickMeasureCanvas.Height - 28)));
+    }
+
+    private void OnMeasureUp(object sender, MouseButtonEventArgs e)
+    {
+        QuickMeasureCanvas.ReleaseMouseCapture();
+        if (!string.IsNullOrEmpty(QuickCalText.Text))
+            System.Windows.Clipboard.SetText(QuickCalText.Text);
+    }
+
+    // ---- Actions ----
     private void OnUndoClick(object sender, RoutedEventArgs e) => InlineCanvas.Undo();
     private void OnOcrClick(object sender, RoutedEventArgs e) => CompleteWithAction("Ocr");
     private void OnPinClick(object sender, RoutedEventArgs e) => CompleteWithAction("Pin");
@@ -489,6 +731,7 @@ public partial class CaptureOverlayWindow : Window
         if (InlineCanvas.BaseFrame is null) return;
         InlineCanvas.CommitInlineText();
         var screenRect = DipToScreenRect(_selectionDip);
+        // Every export path (Copy, Save, Pin, OCR) receives irreversibly flattened redactions!
         var flattened = InlineCanvas.ExportFlattened(addBackdropFrame: false);
         Result = new CaptureOverlayResult(
             InlineCanvas.BaseFrame,
@@ -504,11 +747,7 @@ public partial class CaptureOverlayWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (_isFinalized && _activeInlineTool is not null)
-            {
-                ClearActiveTool();
-                return;
-            }
+            if (_isFinalized && _activeGroup is not null) { CollapseMorphDrawer(); return; }
             Result = null;
             DialogResult = false;
             Close();
@@ -517,13 +756,6 @@ public partial class CaptureOverlayWindow : Window
 
         if (!_isFinalized)
         {
-            if (e.Key == Key.Space)
-            {
-                _isWindowMode = !_isWindowMode;
-                UpdateHintText();
-                return;
-            }
-
             if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down && !_selectionDip.IsEmpty)
             {
                 double step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
@@ -545,19 +777,20 @@ public partial class CaptureOverlayWindow : Window
 
         if (e.Key == Key.Enter) { CompleteWithAction("Copy"); return; }
 
-        // Single-key tool shortcuts once toolbar is open
         switch (e.Key)
         {
-            case Key.A: OnToolClick(BtnToolArrow, e); break;
-            case Key.R: OnToolClick(BtnToolRect, e); break;
-            case Key.E: OnToolClick(BtnToolEllipse, e); break;
-            case Key.P: OnToolClick(BtnToolPen, e); break;
-            case Key.H: OnToolClick(BtnToolHighlighter, e); break;
-            case Key.N: OnToolClick(BtnToolStep, e); break;
-            case Key.T: OnToolClick(BtnToolText, e); break;
-            case Key.B: OnToolClick(BtnToolBlur, e); break;
-            case Key.M: OnToolClick(BtnToolPixelate, e); break;
-            case Key.D: OnToolClick(BtnToolRedact, e); break;
+            case Key.A: _activeDrawTool = AnnotationTool.Arrow; OpenMorphGroup("Draw"); break;
+            case Key.L: _activeDrawTool = AnnotationTool.Line; OpenMorphGroup("Draw"); break;
+            case Key.R: _activeDrawTool = AnnotationTool.Rectangle; OpenMorphGroup("Draw"); break;
+            case Key.E: _activeDrawTool = AnnotationTool.Ellipse; OpenMorphGroup("Draw"); break;
+            case Key.P: _activeDrawTool = AnnotationTool.Pen; OpenMorphGroup("Draw"); break;
+            case Key.H: _activeDrawTool = AnnotationTool.Highlighter; OpenMorphGroup("Draw"); break;
+            case Key.N: _activeDrawTool = AnnotationTool.StepBadge; OpenMorphGroup("Draw"); break;
+            case Key.T: OpenMorphGroup("Text"); break;
+            case Key.D: _activeRedactTool = AnnotationTool.Redact; OpenMorphGroup("Redact"); break;
+            case Key.B: _activeRedactTool = AnnotationTool.Blur; OpenMorphGroup("Redact"); break;
+            case Key.M: _activeRedactTool = AnnotationTool.Pixelate; OpenMorphGroup("Redact"); break;
+            case Key.O: CompleteWithAction("Ocr"); break;
         }
     }
 
@@ -570,72 +803,66 @@ public partial class CaptureOverlayWindow : Window
         SelectionBorder.Margin = new Thickness(rect.Left, rect.Top, 0, 0);
         SelectionBorder.Width = Math.Max(0, rect.Width);
         SelectionBorder.Height = Math.Max(0, rect.Height);
-        SelectionBorder.BorderBrush = new SolidColorBrush(
-            isWindowHover ? System.Windows.Media.Color.FromRgb(99, 102, 241) : System.Windows.Media.Color.FromRgb(56, 189, 248));
-        SelectionBorder.BorderThickness = new Thickness(isWindowHover ? 2.5 : 1.8);
+        SelectionBorder.BorderThickness = new Thickness(isWindowHover ? 2 : 1.5);
 
         var pxRect = DipToScreenRect(rect);
-        DimText.Text = $"{pxRect.Width} × {pxRect.Height} px";
+        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
+        {
+            "JPEG" => "JPEG lossy",
+            "TIFF" => "TIFF lossless",
+            _ => "PNG lossless"
+        };
+        DimText.Text = $"{pxRect.Width} × {pxRect.Height} px  ·  {fmt}";
         DimPill.Visibility = Visibility.Visible;
-        double dimY = rect.Top >= 30 ? rect.Top - 26 : rect.Bottom + 6;
-        DimPill.Margin = new Thickness(Math.Clamp(rect.Left, 6, Math.Max(6, Width - 120)), Math.Clamp(dimY, 6, Math.Max(6, Height - 30)), 0, 0);
+        double dimY = rect.Top >= 28 ? rect.Top - 24 : rect.Bottom + 6;
+        DimPill.Margin = new Thickness(Math.Clamp(rect.Left, 6, Math.Max(6, Width - 200)), Math.Clamp(dimY, 6, Math.Max(6, Height - 28)), 0, 0);
     }
 
     private void UpdateScrim(Rect cutout)
     {
         var full = new RectangleGeometry(new Rect(0, 0, Math.Max(1, Width), Math.Max(1, Height)));
-        if (cutout.IsEmpty || cutout.Width < 1 || cutout.Height < 1)
-        {
-            ScrimPath.Data = full;
-            return;
-        }
-
-        var hole = new RectangleGeometry(cutout);
-        ScrimPath.Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+        ScrimPath.Data = (cutout.IsEmpty || cutout.Width < 1 || cutout.Height < 1)
+            ? full
+            : new CombinedGeometry(GeometryCombineMode.Exclude, full, new RectangleGeometry(cutout));
     }
 
     private void UpdateLoupe(System.Windows.Point dipPos)
     {
-        const int radius = 7; // 15x15 pixel sample patch
-        const int patch = radius * 2 + 1;
-        _loupeBitmap ??= new WriteableBitmap(patch, patch, 96, 96, PixelFormats.Bgra32, null);
+        int cx = Math.Clamp((int)Math.Floor(dipPos.X * _dpiScaleX), 0, _virtualFrame.Width - 1);
+        int cy = Math.Clamp((int)Math.Floor(dipPos.Y * _dpiScaleY), 0, _virtualFrame.Height - 1);
 
-        int cx = Math.Clamp((int)Math.Round(dipPos.X * _dpiScaleX), 0, _virtualFrame.Width - 1);
-        int cy = Math.Clamp((int)Math.Round(dipPos.Y * _dpiScaleY), 0, _virtualFrame.Height - 1);
-
-        byte[] buf = new byte[patch * patch * 4];
-        for (int dy = -radius; dy <= radius; dy++)
+        for (int dy = -LoupeRadius; dy <= LoupeRadius; dy++)
         {
             int sy = Math.Clamp(cy + dy, 0, _virtualFrame.Height - 1);
-            for (int dx = -radius; dx <= radius; dx++)
+            for (int dx = -LoupeRadius; dx <= LoupeRadius; dx++)
             {
                 int sx = Math.Clamp(cx + dx, 0, _virtualFrame.Width - 1);
                 var p = _virtualFrame.GetPixel(sx, sy);
-                int idx = ((dy + radius) * patch + (dx + radius)) * 4;
-                buf[idx] = p.B; buf[idx + 1] = p.G; buf[idx + 2] = p.R; buf[idx + 3] = 255;
+                int idx = ((dy + LoupeRadius) * LoupePatch + (dx + LoupeRadius)) * 4;
+                _loupeBuffer[idx] = p.B;
+                _loupeBuffer[idx + 1] = p.G;
+                _loupeBuffer[idx + 2] = p.R;
+                _loupeBuffer[idx + 3] = 255;
             }
         }
 
-        _loupeBitmap.WritePixels(new Int32Rect(0, 0, patch, patch), buf, patch * 4, 0);
-        LoupeImage.Source = _loupeBitmap;
+        _loupeBitmap.WritePixels(new Int32Rect(0, 0, LoupePatch, LoupePatch), _loupeBuffer, LoupePatch * 4, 0);
 
         var center = _virtualFrame.GetPixel(cx, cy);
-        string hex = $"#{center.R:X2}{center.G:X2}{center.B:X2}";
-        LoupeHexText.Text = hex;
+        LoupeHexText.Text = $"#{center.R:X2}{center.G:X2}{center.B:X2}";
         LoupeSwatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(center.R, center.G, center.B));
         LoupeCoordText.Text = $"{_virtualBounds.Left + cx}, {_virtualBounds.Top + cy}";
 
-        double lx = dipPos.X + 22;
-        double ly = dipPos.Y + 22;
-        if (lx + 130 > Width) lx = dipPos.X - 140;
-        if (ly + 165 > Height) ly = dipPos.Y - 170;
+        double lx = dipPos.X + 20;
+        double ly = dipPos.Y + 20;
+        if (lx + 128 > Width) lx = dipPos.X - 134;
+        if (ly + 162 > Height) ly = dipPos.Y - 168;
         LoupeCard.Margin = new Thickness(lx, ly, 0, 0);
         LoupeCard.Visibility = Visibility.Visible;
     }
 
     private Win32Native.RECT DipToScreenRect(Rect dip)
     {
-        // Floor start and ceiling end so every physical pixel inside the selection border is preserved verbatim
         int x0 = Math.Clamp((int)Math.Floor(dip.Left * _dpiScaleX), 0, _virtualFrame.Width - 1);
         int y0 = Math.Clamp((int)Math.Floor(dip.Top * _dpiScaleY), 0, _virtualFrame.Height - 1);
         int x1 = Math.Clamp((int)Math.Ceiling(dip.Right * _dpiScaleX), x0 + 1, _virtualFrame.Width);

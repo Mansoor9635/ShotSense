@@ -1,94 +1,63 @@
-# ShotSense — Advanced Screenshot & Screen Toolkit
+# ShotSense — Flagship Windows Screenshot, Redaction & Screen Toolkit
 
-A standalone, zero-prerequisite Windows 10/11 desktop app built in **C# / .NET 8**, **WPF**, **Direct3D 11 + DXGI Desktop Duplication**, **Windows Media Foundation**, **Windows.Media.Ocr**, and custom **zero-dependency image/media/physics engines**.
+A self-contained, Liquid Glass Windows 10/11 replacement for the basic Windows Snipping Tool — built in **C# / .NET 8**, **WPF**, **Direct3D 11 + DXGI 1.2 Desktop Duplication**, **Windows Media Foundation**, **Windows.Media.Ocr**, and custom **zero-dependency image, shader, media, and physics engines**.
 
-> **Signature twist:** Immediately after releasing a capture drag (or clicking a window), a **floating editing toolbar springs into place** driven by a real semi-implicit damped harmonic oscillator (`SpringSolver`), with cascading button springs, inline real-pixel blur/pixelate redaction, one-click OCR, and pinning.
+> **Signature twist:** Immediately after releasing a capture drag (or clicking a window), a **draggable, single-capsule Liquid Glass floating toolbar springs into place** with inline morphing options (`Draw`, `Text`, `Redact`, `OCR`, `Measure`) and instant `Pin`, `Save`, and `Copy`.
+
+---
+
+## Distribution & In-App Updates
+
+ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.0.exe` via Inno Setup 6) — no separate portable build is maintained.
+
+- **Built-in updater:** Checks GitHub Releases (`Mansoor9635/ShotSense`), downloads the verified Inno Setup installer, validates its PE signature and **SHA-256** checksum, and upgrades in place automatically.
+- **No extra prerequisites:** Bundles the self-contained ReadyToRun .NET 8 x64 runtime, native `d3dcompiler_47.dll` HLSL shader compiler, `Segoe UI Variable`, and `Segoe Fluent Icons`.
 
 ---
 
 ## Features
 
-| Feature | Implementation Highlights |
+| Feature | Highlights |
 | --- | --- |
-| **Region & Window Capture** | Multi-monitor Per-Monitor DPI v2 overlay, live Z-order `DWMWA_EXTENDED_FRAME_BOUNDS` shadow-free window detection, 15× pixel loupe with live HEX/coords, arrow-key 1 px nudging, `Shift` square lock |
-| **Spring Floating Toolbar** | Immediately pops in after selection with symplectic damped harmonic spring physics (`Stiffness=420, Damping=26`), staggered icon springs, hover springs, and contextual color/size pill |
-| **Quick Annotation & Studio Editor** | Arrow, Line, Rectangle, Ellipse, Freehand Pen, Highlighter, Auto-incrementing Step Badges, Inline Text, Select/Move, Undo/Redo, zoom/pan, and optional rounded-corner **Studio Backdrop Frame** |
-| **Blur Sensitive Info** | Live **3-pass separable Gaussian box blur** ($O(N)$), **Mosaic / Pixelate**, and **Solid Blackout** redaction kernels operating directly on BGRA32 buffers |
-| **Scrolling Screenshots** | Real-time `ScrollStitcher` using row luminance + horizontal-edge gradient SAD correlation with automatic sticky header/footer masking & scrollbar exclusion, plus optional `SendInput` **Auto-Scroll** |
-| **Offline OCR Text Extraction** | On-device `Windows.Media.Ocr` with automatic upscaling for small fonts, interactive clickable word bounding-box overlays, language switcher, and clipboard copy |
-| **Pin Above Windows** | Frameless always-on-top floating pins with spring pop-in, drag-to-move, mouse-wheel zoom, `Ctrl+Wheel` opacity (22%–100%), hover action bar, and right-click context menu |
-| **Screen Recording (MP4)** | Zero-ffmpeg native **H.264 MP4** encoding via Windows **Media Foundation `IMFSinkWriter`** COM interop with hardware transform preference and DXGI/GDI capture |
-| **GIF Creation** | Built-in pure C# **GIF89a** encoder: adaptive **Octree color quantization**, **dirty-rect frame diffing**, optional **Floyd-Steinberg dithering**, variable-width **LZW compression**, and Netscape 2.0 infinite looping |
-| **Measurement Ruler** | Floating horizontal/vertical pixel ruler + **Free-Angle Caliper** (`Δx`, `Δy`, Euclidean `d`, angle `°`) and `Alt`-held luminance-edge snapping |
-| **Color Picker** | Full-screen 15× zoomed pixel grid loupe displaying HEX, RGB, HSL, HSV, CMYK, and WCAG contrast ratio against white/black, plus recent swatch history |
-| **Global Tray & Hotkeys** | Background `NotifyIcon` tray app with system-wide Win32 `RegisterHotKey` shortcuts and `WDA_EXCLUDEFROMCAPTURE` HUDs so recording/scroll overlays never leak into captures |
+| **Lossless Native Capture** | Multi-adapter DXGI 1.2 Desktop Duplication (D3D11) with **real FP16 HDR → sRGB LUT tone-mapping**, GDI fallback, `PNG (lossless)`, `TIFF (uncompressed lossless)`, `JPEG (lossy q=100)`, and dual DIB+PNG lossless clipboard copy |
+| **Liquid Glass & Accessibility** | Native Windows 11 DWM Mica & Transient Acrylic, runtime-compiled HLSL `ps_3_0` frosted blur + subtle edge refraction over frozen captures, live **System / Light / Dark / High-Contrast** themes, automatic Solid fallback, and Reduced Motion support |
+| **Capture Overlay & Morphing Toolbar** | Sub-150 ms target snapshot (`DwmFlush()` + off-UI DXGI capture), segmented mode pill (`Region`, `Window`, `Full`, `Scroll`, `Record`, `OCR`), zero-alloc 15× loupe, draggable single-capsule morphing toolbar, and smart per-monitor work-area placement |
+| **Studio Editor** | Mica shell, **Crop** tool, non-destructive vector annotations (Select, Arrow, Line, Rect, Ellipse, Pen, Highlighter, Step Badge, Inline Text), Undo/Redo, zoom/pan, presentation backdrop frame, and unsaved-edit close protection |
+| **Flattened Redaction** | Sharp pixel-aligned opaque **Blackout (recommended for secrets)**, 3-pass unsafe Gaussian Blur, and Mosaic Pixelate — irreversibly flattened into every export including the clipboard and OCR |
+| **Scrolling Screenshots** | Off-UI background `ScrollStitcher` (growing `byte[]` + `Buffer.BlockCopy`), sticky header/footer masking, scrollbar exclusion, `SendInput` Auto-Scroll, and stitch-failure warning + Retry |
+| **Offline OCR** | On-device `Windows.Media.Ocr` with **Catmull-Rom bicubic upscaling** for small text, selectable text, clickable word boxes, explicit Copy all, and clear no-text empty state |
+| **Pinned Captures** | Always-on-top pins with drag-corner resize, wheel zoom, opacity slider (`Ctrl+Wheel`), **click-through toggle** (unlock via `Ctrl+Alt+Shift+P` or tray menu), and `WDA_EXCLUDEFROMCAPTURE` |
+| **Recording (lossy MP4 / GIF)** | 3-2-1 countdown, compact Acrylic HUD (`WDA_EXCLUDEFROMCAPTURE`), native **Media Foundation H.264 MP4**, pure C# **GIF89a** (Octree + 64-bit dirty-rect diffing + LZW + optional dithering), Pause/Stop, and progress indicator |
+| **Ruler, Caliper & Colour Inspector** | Theme-synced H/V ruler + free-angle caliper with `Alt` edge snapping; 15× Colour Picker with HEX/RGB/HSL, **WCAG AA/AAA pass/fail badges**, and clickable swatch history |
+| **Capture Recovery** | Automatic local ring buffer (`%LocalAppData%\ShotSense\Recovery`) + *"Restore Last Capture"* banner so captures are never lost |
 
 ---
 
-## Architecture
+## Unique Zero-Clash Global Shortcuts
 
-```mermaid
-flowchart LR
-    UI["ShotSense.App (WPF + Tray)"] --> Bridge["FrameBitmapBridge & AnnotationCanvas"]
-    UI --> Spring["SpringAnimator (CompositionTarget)"]
-    Spring --> Solver["SpringSolver (Core.Physics)"]
-    UI --> Core["ShotSense.Core (.NET 8 x64)"]
-    Core --> DXGI["DxgiScreenCapturer (D3D11 + DXGI 1.2)"]
-    Core --> GDI["GdiScreenCapturer (BitBlt + DWM)"]
-    Core --> Scroll["ScrollStitcher (Edge-SAD + Sticky Mask)"]
-    Core --> Effects["PixelEffects (3-Pass Blur / Mosaic / Color)"]
-    Core --> OCR["OcrService (Windows.Media.Ocr)"]
-    Core --> MP4["Mp4Recorder (IMFSinkWriter H.264)"]
-    Core --> GIF["GifEncoder (Octree + Dirty-Rect LZW)"]
-```
-
----
-
-## Global Keyboard Shortcuts
+Uses `Ctrl+Alt+Shift` chords to avoid clashes with Windows Snipping Tool (`Win+Shift+S`), browsers, VS Code, Office, Discord, and GPU overlays. All shortcuts are rebindable in **Settings** with live clash detection.
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+Shift+S` | Region Capture (with Spring Floating Toolbar) |
-| `Ctrl+Shift+W` | Window Capture (DWM shadow-free bounds) |
-| `Ctrl+Shift+L` | Scrolling Screenshot Capture |
-| `Ctrl+Shift+O` | Instant OCR Text Snip |
-| `Ctrl+Shift+R` | Record Screen to H.264 MP4 |
-| `Ctrl+Shift+C` | Color Picker & Contrast Inspector |
-| `Ctrl+Shift+M` | Pixel Measurement Ruler & Caliper |
+| `Ctrl+Alt+Shift+S` | Region Capture (spring floating toolbar) |
+| `Ctrl+Alt+Shift+W` | Window Capture (DWM shadow-free bounds) |
+| `Ctrl+Alt+Shift+F` | Full Screen Capture (lossless) |
+| `Ctrl+Alt+Shift+L` | Scrolling Screenshot Capture |
+| `Ctrl+Alt+Shift+O` | OCR Text Snip |
+| `Ctrl+Alt+Shift+R` | Record Screen to MP4 (lossy H.264) |
+| `Ctrl+Alt+Shift+G` | Record Screen to GIF (lossy 8-bit) |
+| `Ctrl+Alt+Shift+C` | Colour Picker & WCAG Inspector |
+| `Ctrl+Alt+Shift+M` | Pixel Ruler & Caliper |
+| `Ctrl+Alt+Shift+P` | Unlock Click-Through Pins |
 
 ---
 
-## Build, Test & Publish Standalone `.exe`
+## Build, Test & Build Installer
 
 ```powershell
-# Run unit & native integration tests
+# Run full unit & native integration test suite
 dotnet test ShotSense.sln -c Release
 
-# Publish standalone single-file executable (zero runtime prerequisites)
-dotnet publish src/ShotSense.App/ShotSense.App.csproj `
-  -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true `
-  -o publish/ShotSense
-
-# Build the Windows Installer (Inno Setup 6) -> publish/ShotSense-Setup-1.0.0.exe
+# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.0.exe + .sha256)
 .\installer\build-installer.ps1
 ```
-
-Headless core self-verification:
-
-```powershell
-.\publish\ShotSense\ShotSense.exe --verify-core .\verify_out
-```
-
----
-
-## Project Layout
-
-- `src/ShotSense.Core/Native/` — Zero-dependency Win32, Direct3D 11 / DXGI 1.2, and Media Foundation COM vtable bindings
-- `src/ShotSense.Core/Capture/` — `CaptureFrame`, `DxgiScreenCapturer`, `GdiScreenCapturer`, `WindowEnumerator`, `ScrollStitcher`
-- `src/ShotSense.Core/Effects/` — `PixelEffects` & `ColorInfo` (Gaussian blur, pixelate, redact, HSL/HSV/CMYK, WCAG contrast, edge snapping)
-- `src/ShotSense.Core/Ocr/` — `OcrService` (`Windows.Media.Ocr`)
-- `src/ShotSense.Core/Media/` — `GifEncoder`, `Mp4Recorder`, `ScreenRecorder`
-- `src/ShotSense.Core/Physics/` — `SpringSolver` & spring presets
-- `src/ShotSense.App/` — WPF windows, spring animation driver, annotation engine, custom theme & icons, system tray controller
-- `tests/ShotSense.Core.Tests/` — xUnit test suite covering physics, pixel effects, scroll stitching, GIF89a, H.264 MP4, OCR, and settings

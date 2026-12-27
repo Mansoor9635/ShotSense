@@ -7,6 +7,7 @@ using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Physics;
 using ShotSense.Core.Settings;
+using ShotSense.Core.Updates;
 using Xunit;
 
 namespace ShotSense.Core.Tests;
@@ -335,10 +336,188 @@ public class OcrAndSettingsTests
             Assert.Equal(15, reloaded.GifFps);
             Assert.True(reloaded.EnableGifDithering);
             Assert.Equal("#12AB34", reloaded.RecentColors[0]);
+            Assert.Equal("Ctrl+Alt+Shift+S", reloaded.GetHotkey("Region"));
+            Assert.Equal("Ctrl+Alt+Shift+P", reloaded.GetHotkey("TogglePinClickThrough"));
         }
         finally
         {
             if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
+    }
+
+    [Fact]
+    public void AppSettings_MigratesLegacyCollidingHotkeysAutomatically()
+    {
+        string tempJson = Path.Combine(Path.GetTempPath(), $"shotsense_migrate_{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(tempJson, """
+                {
+                  "Hotkeys": {
+                    "Region": "Ctrl+Shift+S",
+                    "Window": "Ctrl+Alt+Shift+K"
+                  }
+                }
+                """);
+            var loaded = AppSettings.Load(tempJson);
+            // Exact legacy colliding default migrates cleanly
+            Assert.Equal("Ctrl+Alt+Shift+S", loaded.GetHotkey("Region"));
+            // User-customized binding stays untouched!
+            Assert.Equal("Ctrl+Alt+Shift+K", loaded.GetHotkey("Window"));
+        }
+        finally
+        {
+            if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
+    }
+
+    [Fact]
+    public void DisplayTopology_ParsesHotkeysAndClampsNegativeCoordinates()
+    {
+        Assert.True(DisplayTopology.TryParseHotkey("Ctrl+Alt+Shift+S", out uint mods, out uint vk));
+        Assert.True((mods & Win32Native.MOD_CONTROL) != 0);
+        Assert.True((mods & Win32Native.MOD_ALT) != 0);
+        Assert.True((mods & Win32Native.MOD_SHIFT) != 0);
+        Assert.Equal((uint)'S', vk);
+
+        // Verify all 10 default hotkeys are unique & valid Win32 chords
+        var defaults = AppSettings.CreateDefaultHotkeys();
+        Assert.Equal(10, defaults.Count);
+        Assert.Equal(10, defaults.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        foreach (var (_, chord) in defaults)
+            Assert.True(DisplayTopology.TryParseHotkey(chord, out _, out _), $"Invalid chord: {chord}");
+
+        // Secondary monitor located left of primary (negative coordinates!)
+        var leftMonitorWork = new Win32Native.RECT { Left = -1920, Top = 0, Right = 0, Bottom = 1040 };
+        var (cx, cy) = DisplayTopology.ClampIntoWorkArea(-2050, 990, 420, 80, leftMonitorWork, margin: 8);
+        Assert.Equal(-1912, cx);
+        Assert.Equal(952, cy);
+    }
+
+    [Fact]
+    public void CaptureFrame_HdrFp16LutAndBicubicResizeWorkCleanly()
+    {
+        // FP16: 0.0 -> 0, 1.0 -> 255, 2.5 (HDR peak) -> 255 clamped, NaN -> 0
+        Assert.Equal(0, CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)0.0f)));
+        Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)1.0f)));
+        Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)2.5f)));
+        Assert.Equal(0, CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits(Half.NaN)));
+
+        // Uniform solid color survives Catmull-Rom bicubic resize identically
+        var solid = new CaptureFrame(40, 30);
+        for (int y = 0; y < 30; y++)
+            for (int x = 0; x < 40; x++)
+                solid.SetPixel(x, y, 192, 103, 0, 255);
+        var upscaled = solid.Resize(120, 90);
+        Assert.Equal(120, upscaled.Width);
+        Assert.Equal(90, upscaled.Height);
+        Assert.Equal((byte)192, upscaled.GetPixel(60, 45).B);
+        Assert.Equal((byte)103, upscaled.GetPixel(60, 45).G);
+        Assert.Equal((byte)0, upscaled.GetPixel(60, 45).R);
+
+        // SIMD EnsureOpaqueAlpha sets alpha=255 on every pixel incl. odd tail
+        var alphaTest = new CaptureFrame(7, 3);
+        alphaTest.SetPixel(6, 2, 12, 34, 56, 0);
+        alphaTest.EnsureOpaqueAlpha();
+        Assert.Equal((byte)255, alphaTest.GetPixel(6, 2).A);
+        Assert.Equal((byte)12, alphaTest.GetPixel(6, 2).B);
+    }
+
+    [Fact]
+    public void UpdateService_SemVerAndReleaseAssetParsing()
+    {
+        Assert.True(UpdateService.IsNewerVersion("v1.0.1", "1.0.0"));
+        Assert.True(UpdateService.IsNewerVersion("2.0.0", "1.9.9"));
+        Assert.False(UpdateService.IsNewerVersion("1.0.0", "1.0.0"));
+        Assert.False(UpdateService.IsNewerVersion("0.9.5", "1.0.0"));
+        Assert.False(UpdateService.IsNewerVersion("1.0.1-beta", "1.0.1"));
+
+        string sampleJson = """
+            {
+              "tag_name": "v1.1.0",
+              "html_url": "https://github.com/Mansoor9635/ShotSense/releases/tag/v1.1.0",
+              "body": "Faster capture.\nSHA256: abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+              "assets": [
+                { "name": "notes.txt", "browser_download_url": "https://example.com/notes.txt", "size": 100 },
+                { "name": "ShotSense-Setup-1.1.0.exe", "browser_download_url": "https://example.com/ShotSense-Setup-1.1.0.exe", "size": 73000000 }
+              ]
+            }
+            """;
+
+        var rel = UpdateService.ParseLatestReleaseJson(sampleJson, "1.0.0", out bool isNewer);
+        Assert.True(isNewer);
+        Assert.NotNull(rel);
+        Assert.Equal("1.1.0", rel!.NormalizedVersion);
+        Assert.Equal("ShotSense-Setup-1.1.0.exe", rel.InstallerAssetName);
+        Assert.Equal("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", rel.ExpectedSha256);
+    }
+
+    [Fact]
+    public void ScrollStitcher_TenFrameStressTestUsesExactBounds()
+    {
+        var doc = new CaptureFrame(240, 1400);
+        var rng = new Random(99);
+        for (int y = 0; y < 1400; y++)
+            for (int x = 0; x < 240; x++)
+            {
+                byte band = (byte)(((y / 20) * 53 + 20) % 200);
+                bool bar = (x % 38 < 22) && (y % 20 is >= 5 and <= 13);
+                doc.SetPixel(x, y, bar ? band : (byte)(240 - rng.Next(8)), bar ? (byte)(band ^ 0x5A) : (byte)242, bar ? (byte)(255 - band) : (byte)244);
+            }
+
+        var stitcher = new ScrollStitcher(doc.Crop(0, 0, 240, 260));
+        for (int step = 1; step <= 9; step++)
+        {
+            var r = stitcher.TryAppend(doc.Crop(0, step * 100, 240, 260));
+            Assert.True(r.Appended, $"Step {step} failed to append");
+        }
+        var merged = stitcher.BuildResult();
+        Assert.Equal(240, merged.Width);
+        Assert.InRange(merged.Height, 1140, 1180);
+        Assert.Equal(10, stitcher.FrameCount);
+    }
+
+    [Fact]
+    public void WindowEnumerator_EnumeratesWithoutCrashing()
+    {
+        var list = WindowEnumerator.EnumerateVisibleWindows();
+        Assert.NotNull(list);
+    }
+
+    [Fact]
+    public void PixelEffects_EdgeSnappingLocatesSharpVerticalBoundary()
+    {
+        var f = new CaptureFrame(100, 40);
+        for (int y = 0; y < 40; y++)
+            for (int x = 0; x < 100; x++)
+            {
+                byte c = x < 50 ? (byte)0 : (byte)255;
+                f.SetPixel(x, y, c, c, c);
+            }
+        int snapped = PixelEffects.FindNearestEdgeX(f, 44, 20, maxSearchRadius: 20, threshold: 20);
+        Assert.InRange(snapped, 49, 51);
+    }
+
+    [Fact]
+    public void CaptureRecoveryStore_SavesAndReloadsLastFrame()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"shotsense_recovery_{Guid.NewGuid():N}");
+        try
+        {
+            var fr = new CaptureFrame(32, 24);
+            fr.SetPixel(5, 7, 11, 22, 33, 255);
+            CaptureRecoveryStore.SaveSync(fr, "UnitTest", tempDir);
+            Assert.True(CaptureRecoveryStore.HasRecoverableCaptureIn(tempDir));
+            var loaded = CaptureRecoveryStore.TryLoadLast(tempDir);
+            Assert.NotNull(loaded);
+            Assert.Equal(32, loaded!.Value.Frame.Width);
+            Assert.Equal(24, loaded.Value.Frame.Height);
+            Assert.Equal((byte)11, loaded.Value.Frame.GetPixel(5, 7).B);
+            Assert.Equal("UnitTest", loaded.Value.Meta.Label);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
 

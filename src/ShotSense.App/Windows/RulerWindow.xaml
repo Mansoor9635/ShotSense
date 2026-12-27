@@ -9,49 +9,42 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         KeyDown="OnKeyDown">
-    <Grid x:Name="RootGrid" Background="Transparent"
+    <Grid x:Name="RootGrid" Background="Transparent" UseLayoutRounding="True"
           MouseLeftButtonDown="OnMouseDown"
           MouseMove="OnMouseMove"
           MouseLeftButtonUp="OnMouseUp"
           MouseRightButtonDown="OnRightClick">
-        <!-- Optional frozen backdrop for edge-snapping caliper precision -->
         <Canvas x:Name="OverlayCanvas">
-            <!-- Caliper measurement line & HUD -->
-            <Line x:Name="CaliperLine" Stroke="#38BDF8" StrokeThickness="2" Visibility="Collapsed" />
-            <Line x:Name="GuideX" Stroke="#6638BDF8" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed" />
-            <Line x:Name="GuideY" Stroke="#6638BDF8" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed" />
-            <Ellipse x:Name="DotStart" Width="9" Height="9" Fill="#38BDF8" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
-            <Ellipse x:Name="DotEnd" Width="9" Height="9" Fill="#10B981" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
+            <Line x:Name="CaliperLine" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1.75" Visibility="Collapsed" />
+            <Line x:Name="GuideX" Stroke="{DynamicResource Brush.Accent}" Opacity="0.45" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed" />
+            <Line x:Name="GuideY" Stroke="{DynamicResource Brush.Accent}" Opacity="0.45" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed" />
+            <Ellipse x:Name="DotStart" Width="8" Height="8" Fill="{DynamicResource Brush.Accent}" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
+            <Ellipse x:Name="DotEnd" Width="8" Height="8" Fill="{DynamicResource Brush.Success}" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
 
-            <!-- Draggable physical ruler bar -->
             <Border x:Name="RulerBar" Width="520" Height="74"
-                    Background="#E8101724" BorderBrush="#38BDF8" BorderThickness="1.2"
-                    CornerRadius="8" Cursor="SizeAll">
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="22" ShadowDepth="6" Opacity="0.55" />
-                </Border.Effect>
+                    Style="{StaticResource GlassSurface}" CornerRadius="10" Cursor="SizeAll">
                 <Grid>
                     <Canvas x:Name="TicksCanvas" IsHitTestVisible="False" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10,0,0,8">
-                        <TextBlock x:Name="RulerReadout" Text="520 px" Foreground="#38BDF8" FontFamily="Consolas" FontSize="12" FontWeight="Bold" />
-                        <TextBlock Text="  •  R rotate  •  Drag anywhere to measure caliper  •  Esc exit" Foreground="#94A3B8" FontSize="10.5" VerticalAlignment="Center" />
+                        <TextBlock x:Name="RulerReadout" Text="520 px" FontFamily="{StaticResource Font.Mono}"
+                                   Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Accent}" />
+                        <TextBlock Text="  ·  R rotate  ·  Alt snap  ·  Drag caliper  ·  Esc close"
+                                   FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,5">
-                        <Button Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Content="Rotate" Click="OnRotateClick" />
-                        <Button Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Content="Copy" Click="OnCopyClick" />
-                        <Button Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10.5" Content="Close" Click="OnCloseClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5" Margin="0,0,4,0" Content="Rotate" Click="OnRotateClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5" Margin="0,0,4,0" Content="Copy" Click="OnCopyClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="8,2" FontSize="10.5" Content="Close" Click="OnCloseClick" />
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Live Caliper Readout Pill -->
             <Border x:Name="CaliperPill" Visibility="Collapsed"
-                    Background="#F00F1522" BorderBrush="#38BDF8" BorderThickness="1.2"
-                    CornerRadius="9" Padding="10,6" IsHitTestVisible="False">
-                <Border.Effect>
-                    <DropShadowEffect Color="Black" BlurRadius="16" ShadowDepth="4" Opacity="0.5" />
-                </Border.Effect>
-                <TextBlock x:Name="CaliperText" Foreground="#F1F5F9" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold" />
+                    Style="{StaticResource GlassSurface}" CornerRadius="8" Padding="10,5" IsHitTestVisible="False">
+                <TextBlock x:Name="CaliperText" FontFamily="{StaticResource Font.Mono}"
+                           Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Medium"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
             </Border>
         </Canvas>
     </Grid>

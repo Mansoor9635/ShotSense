@@ -4,9 +4,12 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
+using ShotSense.Core.Capture;
 using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
@@ -14,27 +17,35 @@ public partial class RecordingHudWindow : Window
 {
     private readonly ScreenRecorder _recorder;
     private readonly Win32Native.RECT _region;
+    private readonly AppSettings _settings;
     private readonly Action<string> _onFinished;
     private readonly Action _onCancelled;
     private readonly DispatcherTimer _pulseTimer;
+    private readonly DispatcherTimer _countdownTimer;
     private readonly Window _borderWindow;
+
+    private int _countdownRemaining;
     private bool _pulseOn = true;
     private bool _stopping;
+    private bool _recordingStarted;
 
     public RecordingHudWindow(
         ScreenRecorder recorder,
         Win32Native.RECT region,
+        AppSettings settings,
         Action<string> onFinished,
         Action onCancelled)
     {
         InitializeComponent();
         _recorder = recorder;
         _region = region;
+        _settings = settings;
         _onFinished = onFinished;
         _onCancelled = onCancelled;
+        _countdownRemaining = Math.Clamp(settings.RecordingCountdownSeconds, 0, 5);
 
-        FormatBadge.Text = recorder.Format == RecordingFormat.Gif ? "GIF" : "MP4";
-        _borderWindow = BuildRegionBorderWindow(region);
+        FormatBadge.Text = recorder.Format == RecordingFormat.Gif ? "GIF · lossy" : "MP4 · lossy";
+        _borderWindow = BuildRegionBorderWindow(region, settings);
 
         _recorder.StatusUpdated += status =>
         {
@@ -42,8 +53,8 @@ public partial class RecordingHudWindow : Window
             {
                 TimerText.Text = $"{(int)status.Elapsed.TotalMinutes:00}:{status.Elapsed.Seconds:00}";
                 string tag = status.Backend.Contains("DXGI") ? "DXGI" : "GDI";
-                StatsText.Text = $"{status.FrameCount}f • {status.CurrentFps:0} fps • {tag}";
-                RecDot.Opacity = status.IsPaused ? 0.35 : (_pulseOn ? 1.0 : 0.3);
+                StatsText.Text = $"{status.CurrentFps:0} fps · {tag}";
+                RecDot.Opacity = status.IsPaused ? 0.35 : (_pulseOn ? 1.0 : 0.35);
             });
         };
 
@@ -54,40 +65,91 @@ public partial class RecordingHudWindow : Window
             RecDot.Opacity = _recorder.IsPaused ? 0.35 : (_pulseOn ? 1.0 : 0.35);
         };
 
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _countdownTimer.Tick += (_, _) =>
+        {
+            _countdownRemaining--;
+            if (_countdownRemaining <= 0)
+            {
+                _countdownTimer.Stop();
+                BeginActualRecording();
+            }
+            else
+            {
+                CountdownNumber.Text = _countdownRemaining.ToString();
+                SpringAnimator.Shared.SpringPopIn(CountdownNumber, 1.35, 0, 0, SpringConfig.Bouncy);
+            }
+        };
+
         Loaded += (_, _) =>
         {
-            // Exclude both the recording HUD pill and dashed region border from captured frames!
-            var helper = new WindowInteropHelper(this);
-            Win32Native.SetWindowDisplayAffinity(helper.Handle, Win32Native.WDA_EXCLUDEFROMCAPTURE);
-
-            var src = PresentationSource.FromVisual(this);
-            double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-            double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-
-            Left = Math.Clamp((_region.Left / dpiX), 12, Math.Max(12, SystemParameters.VirtualScreenWidth - ActualWidth - 16));
-            double below = _region.Bottom / dpiY + 8;
-            double above = _region.Top / dpiY - ActualHeight - 8;
-            Top = (below + ActualHeight <= SystemParameters.VirtualScreenHeight) ? below : Math.Max(12, above);
-
+            WindowBackdropService.Apply(this, BackdropKind.TransientAcrylic, _settings, excludeFromCapture: true);
+            PositionNearRegion();
             _borderWindow.Show();
-            SpringAnimator.Shared.SpringPopIn(HudPill, 0.78, 16, 0, SpringConfig.FloatingToolbar);
-            _pulseTimer.Start();
-            _recorder.Start();
+
+            if (_countdownRemaining > 0)
+            {
+                CountdownNumber.Text = _countdownRemaining.ToString();
+                CountdownPill.Visibility = Visibility.Visible;
+                SpringAnimator.Shared.SpringPopIn(CountdownPill, 0.85, 10, 0, SpringConfig.FloatingToolbar);
+                _countdownTimer.Start();
+            }
+            else
+            {
+                BeginActualRecording();
+            }
         };
 
         Closed += (_, _) =>
         {
+            _countdownTimer.Stop();
             _pulseTimer.Stop();
             _borderWindow.Close();
         };
     }
 
-    private static Window BuildRegionBorderWindow(Win32Native.RECT rect)
+    private void PositionNearRegion()
+    {
+        var mon = DisplayTopology.GetMonitorInfoForRect(_region);
+        var src = PresentationSource.FromVisual(this);
+        double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? mon.DpiScaleX;
+        double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? mon.DpiScaleY;
+
+        double barW = Math.Max(280, ActualWidth);
+        double barH = Math.Max(48, ActualHeight);
+        int desiredX = _region.Left;
+        int desiredY = (int)(_region.Bottom + 8 * dpiY);
+        if (desiredY + barH * dpiY > mon.WorkRect.Bottom)
+            desiredY = (int)(_region.Top - (barH + 8) * dpiY);
+
+        var (cx, cy) = DisplayTopology.ClampIntoWorkArea(desiredX, desiredY, (int)(barW * dpiX), (int)(barH * dpiY), mon.WorkRect);
+        Left = cx / dpiX;
+        Top = cy / dpiY;
+    }
+
+    private void BeginActualRecording()
+    {
+        if (_recordingStarted) return;
+        _recordingStarted = true;
+        CountdownPill.Visibility = Visibility.Collapsed;
+        HudPill.Visibility = Visibility.Visible;
+        SpringAnimator.Shared.SpringPopIn(HudPill, 0.84, 12, 0, SpringConfig.FloatingToolbar);
+        _pulseTimer.Start();
+        _recorder.Start();
+    }
+
+    private void OnSkipCountdownClick(object sender, RoutedEventArgs e)
+    {
+        _countdownTimer.Stop();
+        BeginActualRecording();
+    }
+
+    private static Window BuildRegionBorderWindow(Win32Native.RECT rect, AppSettings settings)
     {
         var border = new System.Windows.Shapes.Rectangle
         {
-            Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 63, 94)),
-            StrokeThickness = 2,
+            Stroke = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("Brush.Danger"),
+            StrokeThickness = 1.5,
             StrokeDashArray = [5, 3],
             Fill = System.Windows.Media.Brushes.Transparent
         };
@@ -106,10 +168,8 @@ public partial class RecordingHudWindow : Window
 
         win.Loaded += (_, _) =>
         {
-            var hwnd = new WindowInteropHelper(win).Handle;
-            int ex = Win32Native.GetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE);
-            Win32Native.SetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE, ex | Win32Native.WS_EX_TRANSPARENT | Win32Native.WS_EX_LAYERED | Win32Native.WS_EX_TOOLWINDOW);
-            Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_EXCLUDEFROMCAPTURE);
+            WindowBackdropService.SetExcludedFromCapture(win, settings.ExcludeOwnUiFromCapture);
+            WindowBackdropService.SetClickThrough(win, true);
 
             var src = PresentationSource.FromVisual(win);
             double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
@@ -126,17 +186,19 @@ public partial class RecordingHudWindow : Window
     private void OnPauseClick(object sender, RoutedEventArgs e)
     {
         _recorder.TogglePause();
-        PauseIcon.Data = (Geometry)FindResource(_recorder.IsPaused ? "IconPlay" : "IconPause");
-        FormatBadge.Text = _recorder.IsPaused ? "PAUSED" : (_recorder.Format == RecordingFormat.Gif ? "GIF" : "MP4");
+        PauseGlyph.Text = (string)FindResource(_recorder.IsPaused ? "Glyph.Play" : "Glyph.Pause");
+        FormatBadge.Text = _recorder.IsPaused ? "Paused" : (_recorder.Format == RecordingFormat.Gif ? "GIF · lossy" : "MP4 · lossy");
     }
 
     private async void OnStopClick(object sender, RoutedEventArgs e)
     {
         if (_stopping) return;
         _stopping = true;
-        FormatBadge.Text = _recorder.Format == RecordingFormat.Gif ? "ENCODING GIF..." : "SAVING MP4...";
-        StatsText.Text = "Finalizing";
+        FormatBadge.Text = _recorder.Format == RecordingFormat.Gif ? "Encoding GIF..." : "Saving MP4...";
+        StatsText.Text = "Off-UI";
         BtnPause.IsEnabled = false;
+        BtnStop.IsEnabled = false;
+        EncodeProgress.Visibility = Visibility.Visible;
 
         try
         {
@@ -156,6 +218,7 @@ public partial class RecordingHudWindow : Window
 
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
+        _countdownTimer.Stop();
         _recorder.Cancel();
         _recorder.Dispose();
         Close();

@@ -1,0 +1,99 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Cool Alabaster Surfaces (content is the hero) -->
+    <Color x:Key="Color.Canvas">#F3F5F8</Color>
+    <Color x:Key="Color.Window">#FFFFFF</Color>
+    <Color x:Key="Color.WindowMica">#D6F7F8FA</Color>
+    <Color x:Key="Color.Surface">#FFFFFF</Color>
+    <Color x:Key="Color.SurfaceHover">#EEF1F6</Color>
+    <Color x:Key="Color.SurfacePressed">#E3E8F0</Color>
+    <Color x:Key="Color.Elevated">#FFFFFF</Color>
+
+    <!-- Liquid Glass Floating Surfaces -->
+    <Color x:Key="Color.GlassTint">#C4FFFFFF</Color>
+    <Color x:Key="Color.GlassTintSolid">#F7FFFFFF</Color>
+    <Color x:Key="Color.GlassEdgeTop">#E6FFFFFF</Color>
+    <Color x:Key="Color.GlassEdgeBottom">#1F0F172A</Color>
+    <Color x:Key="Color.GlassSheenTop">#52FFFFFF</Color>
+    <Color x:Key="Color.GlassSheenMid">#12FFFFFF</Color>
+    <Color x:Key="Color.Scrim">#380F172A</Color>
+
+    <!-- Hairline Borders -->
+    <Color x:Key="Color.Border">#D8DEE8</Color>
+    <Color x:Key="Color.BorderSubtle">#1A0F172A</Color>
+    <Color x:Key="Color.BorderStrong">#B6C1D1</Color>
+
+    <!-- Text Hierarchy -->
+    <Color x:Key="Color.TextPrimary">#111827</Color>
+    <Color x:Key="Color.TextSecondary">#525B6B</Color>
+    <Color x:Key="Color.TextMuted">#717A8C</Color>
+    <Color x:Key="Color.TextOnAccent">#FFFFFF</Color>
+
+    <!-- Single Accent Colour: Studio Blue (Light) -->
+    <Color x:Key="Color.Accent">#0067C0</Color>
+    <Color x:Key="Color.AccentHover">#005AA8</Color>
+    <Color x:Key="Color.AccentPressed">#004D91</Color>
+    <Color x:Key="Color.AccentTint">#1F0067C0</Color>
+
+    <!-- Semantic Status Only -->
+    <Color x:Key="Color.Danger">#D13438</Color>
+    <Color x:Key="Color.DangerTint">#1CD13438</Color>
+    <Color x:Key="Color.Success">#1E7F49</Color>
+    <Color x:Key="Color.SuccessTint">#1C1E7F49</Color>
+    <Color x:Key="Color.Warning">#B26B00</Color>
+    <Color x:Key="Color.WarningTint">#1CB26B00</Color>
+    <Color x:Key="Color.Shadow">#0F172A</Color>
+
+    <!-- Brushes -->
+    <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Canvas}" />
+    <SolidColorBrush x:Key="Brush.Window" Color="{StaticResource Color.Window}" />
+    <SolidColorBrush x:Key="Brush.WindowMica" Color="{StaticResource Color.WindowMica}" />
+    <SolidColorBrush x:Key="Brush.Surface" Color="{StaticResource Color.Surface}" />
+    <SolidColorBrush x:Key="Brush.SurfaceHover" Color="{StaticResource Color.SurfaceHover}" />
+    <SolidColorBrush x:Key="Brush.SurfacePressed" Color="{StaticResource Color.SurfacePressed}" />
+    <SolidColorBrush x:Key="Brush.Elevated" Color="{StaticResource Color.Elevated}" />
+
+    <SolidColorBrush x:Key="Brush.GlassTint" Color="{StaticResource Color.GlassTint}" />
+    <SolidColorBrush x:Key="Brush.GlassTintSolid" Color="{StaticResource Color.GlassTintSolid}" />
+    <SolidColorBrush x:Key="Brush.GlassEdgeTop" Color="{StaticResource Color.GlassEdgeTop}" />
+    <SolidColorBrush x:Key="Brush.GlassEdgeBottom" Color="{StaticResource Color.GlassEdgeBottom}" />
+    <SolidColorBrush x:Key="Brush.Scrim" Color="{StaticResource Color.Scrim}" />
+
+    <LinearGradientBrush x:Key="Brush.GlassEdge" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E6FFFFFF" Offset="0" />
+        <GradientStop Color="#220F172A" Offset="0.55" />
+        <GradientStop Color="#300F172A" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Brush.GlassSheen" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#44FFFFFF" Offset="0" />
+        <GradientStop Color="#0DFFFFFF" Offset="0.48" />
+        <GradientStop Color="#0A0F172A" Offset="1" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="Brush.Border" Color="{StaticResource Color.Border}" />
+    <SolidColorBrush x:Key="Brush.BorderSubtle" Color="{StaticResource Color.BorderSubtle}" />
+    <SolidColorBrush x:Key="Brush.BorderStrong" Color="{StaticResource Color.BorderStrong}" />
+
+    <SolidColorBrush x:Key="Brush.TextPrimary" Color="{StaticResource Color.TextPrimary}" />
+    <SolidColorBrush x:Key="Brush.TextSecondary" Color="{StaticResource Color.TextSecondary}" />
+    <SolidColorBrush x:Key="Brush.TextMuted" Color="{StaticResource Color.TextMuted}" />
+    <SolidColorBrush x:Key="Brush.TextOnAccent" Color="{StaticResource Color.TextOnAccent}" />
+
+    <SolidColorBrush x:Key="Brush.Accent" Color="{StaticResource Color.Accent}" />
+    <SolidColorBrush x:Key="Brush.AccentHover" Color="{StaticResource Color.AccentHover}" />
+    <SolidColorBrush x:Key="Brush.AccentPressed" Color="{StaticResource Color.AccentPressed}" />
+    <SolidColorBrush x:Key="Brush.AccentTint" Color="{StaticResource Color.AccentTint}" />
+
+    <SolidColorBrush x:Key="Brush.Danger" Color="{StaticResource Color.Danger}" />
+    <SolidColorBrush x:Key="Brush.DangerTint" Color="{StaticResource Color.DangerTint}" />
+    <SolidColorBrush x:Key="Brush.Success" Color="{StaticResource Color.Success}" />
+    <SolidColorBrush x:Key="Brush.SuccessTint" Color="{StaticResource Color.SuccessTint}" />
+    <SolidColorBrush x:Key="Brush.Warning" Color="{StaticResource Color.Warning}" />
+    <SolidColorBrush x:Key="Brush.WarningTint" Color="{StaticResource Color.WarningTint}" />
+
+    <SolidColorBrush x:Key="Brush.InputBg" Color="#F5F7FA" />
+    <SolidColorBrush x:Key="Brush.PopupBg" Color="#F7FFFFFF" />
+
+</ResourceDictionary>
