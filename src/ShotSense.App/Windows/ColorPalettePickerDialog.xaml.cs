@@ -212,14 +212,13 @@ public partial class ColorPalettePickerDialog : Window
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
         SelectedHex = _originalHex;
-        _onLiveChange?.Invoke(_originalHex);
         DialogResult = false;
         Close();
     }
 
     private void OnDrag(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is Grid or Border or TextBlock)
+        if (e.LeftButton == MouseButtonState.Pressed)
             DragMove();
     }
 

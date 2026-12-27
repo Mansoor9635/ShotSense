@@ -781,6 +781,15 @@ public class OcrAndSettingsTests
             Assert.Equal("#101218", r.CustomPalette.Window);
             Assert.True(ColorPalettePresets.TryParseRgb(r.CustomPalette.Surface, out _, out _, out _));
             Assert.Equal("#ABCDEF", r.DefaultAnnotationColor);
+
+            // Computed properties must NOT bloat settings.json
+            string json = File.ReadAllText(tempJson);
+            Assert.DoesNotContain("ActiveImageProfile", json);
+            Assert.DoesNotContain("DefaultImageExtension", json);
+
+            // All 12 roles round-trip faithfully
+            foreach (var (role, _) in ColorPalettePresets.EditableRoles)
+                Assert.Equal(ColorPalettePresets.NormalizeHex(s.CustomPalette.GetValue(role)), r.CustomPalette.GetValue(role));
         }
         finally
         {

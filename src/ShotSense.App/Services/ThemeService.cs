@@ -56,12 +56,13 @@ public static class ThemeService
                 IsDarkActive = SystemPrefersDark;
 
             var palette = settings.GetActiveColorPalette(IsDarkActive);
+            bool isCustom = string.Equals(settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase);
             // If user picked a custom dark or light window background, sync IsDarkActive accurately for DWM chrome!
-            if (string.Equals(settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+            if (isCustom)
                 IsDarkActive = ColorPalettePresets.IsDarkColor(palette.Window);
 
             ActivePalette = palette;
-            loaded = BuildThemeDictionary(palette, IsDarkActive);
+            loaded = BuildThemeDictionary(palette, IsDarkActive, isCustom);
         }
 
         var dicts = app.Resources.MergedDictionaries;
@@ -87,7 +88,7 @@ public static class ThemeService
         ThemeChanged?.Invoke();
     }
 
-    private static ResourceDictionary BuildThemeDictionary(CustomColorPalette p, bool isDark)
+    private static ResourceDictionary BuildThemeDictionary(CustomColorPalette p, bool isDark, bool isCustom)
     {
         var d = new ResourceDictionary();
         d["__ShotSenseDynamicTheme"] = true;
@@ -102,7 +103,8 @@ public static class ThemeService
 
         var canvas = Parse(p.Canvas);
         var window = Parse(p.Window);
-        var windowMica = WithAlpha(window, isDark ? (byte)0xCC : (byte)0xD6);
+        // Keep custom window colours crisp & unmistakable while preserving gentle Mica blend on defaults
+        var windowMica = WithAlpha(window, isCustom ? (byte)0xEB : (isDark ? (byte)0xCC : (byte)0xD6));
         var surface = Parse(p.Surface);
         var hover = Parse(surfaceHover);
         var pressed = Parse(surfacePressed);

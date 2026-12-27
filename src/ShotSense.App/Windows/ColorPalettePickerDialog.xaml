@@ -9,10 +9,9 @@
         Background="Transparent"
         ResizeMode="NoResize">
     <Border Margin="8" Style="{StaticResource GlassSurface}" CornerRadius="16"
-            Background="{DynamicResource Brush.PopupBg}" Padding="16"
-            MouseLeftButtonDown="OnDrag">
+            Background="{DynamicResource Brush.PopupBg}" Padding="16">
         <StackPanel>
-            <Grid Margin="0,0,0,12">
+            <Grid Margin="0,0,0,12" Background="Transparent" MouseLeftButtonDown="OnDrag">
                 <TextBlock x:Name="TitleLabel" Text="Pick colour" FontFamily="{StaticResource Font.Display}"
                            FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
                            VerticalAlignment="Center" />
@@ -137,8 +136,8 @@
 
             <!-- Actions -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Style="{StaticResource GhostButton}" Content="Cancel" Margin="0,0,8,0" Click="OnCancelClick" />
-                <Button Style="{StaticResource PrimaryButton}" Content="Apply colour" Click="OnOkClick" />
+                <Button Style="{StaticResource GhostButton}" Content="Cancel" IsCancel="True" Margin="0,0,8,0" Click="OnCancelClick" />
+                <Button Style="{StaticResource PrimaryButton}" Content="Apply colour" IsDefault="True" Click="OnOkClick" />
             </StackPanel>
         </StackPanel>
     </Border>

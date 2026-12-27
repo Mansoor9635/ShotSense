@@ -461,7 +461,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.2"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.3"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -550,6 +550,7 @@ public partial class MainHubWindow : Window
                 _loadingUi = false;
                 ThemeService.Apply(_settings);
                 RefreshCustomColorEditorValues();
+                PersistPaletteSettings($"Saved {preset.DisplayName.Replace(" (Default)", "")}");
             };
             PaletteSwatchesStrip.Children.Add(swatchBtn);
         }
@@ -616,6 +617,15 @@ public partial class MainHubWindow : Window
                 ToolTip = $"Enter hex colour (e.g. #14B8A6) for {label}"
             };
             hexBox.TextChanged += OnCustomColorHexChanged;
+            hexBox.LostFocus += OnCustomColorHexCommit;
+            hexBox.KeyDown += (_, ke) =>
+            {
+                if (ke.Key == Key.Enter)
+                {
+                    OnCustomColorHexCommit(hexBox, new RoutedEventArgs());
+                    ke.Handled = true;
+                }
+            };
             Grid.SetColumn(hexBox, 2);
             row.Children.Add(hexBox);
 
@@ -652,14 +662,31 @@ public partial class MainHubWindow : Window
         }
     }
 
+    private void PersistPaletteSettings(string statusText)
+    {
+        try
+        {
+            _settings.Save();
+            PaletteSavedHint.Text = $"{statusText} · auto-saved";
+            SettingsSavedLabel.Text = "Saved";
+            SetStatus($"{statusText} · saved automatically.");
+        }
+        catch (Exception ex)
+        {
+            PaletteSavedHint.Text = $"Could not save colour settings: {ex.Message}";
+        }
+    }
+
     private void OpenColorRolePicker(string role, string label)
     {
+        var prevPreset = _settings.ColorPalettePreset;
+        var prevCustom = _settings.CustomPalette.Clone();
+        var prevAnnotation = _settings.DefaultAnnotationColor;
         var effective = _settings.GetActiveColorPalette(ThemeService.IsDarkActive);
         string originalHex = role == "Annotation" ? _settings.DefaultAnnotationColor : effective.GetValue(role);
         string compareHex = role is "TextPrimary" or "TextSecondary" or "TextMuted" or "Accent" ? effective.Window : effective.TextPrimary;
 
-        // Switching any colour automatically switches palette mode to Custom while keeping all other colours!
-        void ApplyRoleHex(string hex)
+        void ApplyRoleHex(string hex, bool persist)
         {
             if (role == "Annotation")
             {
@@ -679,13 +706,26 @@ public partial class MainHubWindow : Window
                 ThemeService.Apply(_settings);
             }
             RefreshCustomColorEditorValues();
+            if (persist)
+                PersistPaletteSettings($"Saved {label} ({hex})");
         }
 
-        var dlg = new ColorPalettePickerDialog(label, originalHex, compareHex, ApplyRoleHex) { Owner = this };
+        var dlg = new ColorPalettePickerDialog(label, originalHex, compareHex, hex => ApplyRoleHex(hex, persist: false)) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
-            ApplyRoleHex(dlg.SelectedHex);
-            SettingsSavedLabel.Text = "Custom colour applied — click Save preferences to keep.";
+            ApplyRoleHex(dlg.SelectedHex, persist: true);
+        }
+        else
+        {
+            // Cleanly roll back live preview on Cancel / X / Escape / Alt+F4 so preset never flips to Custom!
+            _settings.ColorPalettePreset = prevPreset;
+            _settings.CustomPalette = prevCustom;
+            _settings.DefaultAnnotationColor = prevAnnotation;
+            _loadingUi = true;
+            SelectComboTag(PalettePresetBox, prevPreset);
+            _loadingUi = false;
+            ThemeService.Apply(_settings);
+            RefreshCustomColorEditorValues();
         }
     }
 
@@ -693,15 +733,37 @@ public partial class MainHubWindow : Window
     {
         if (_loadingUi || sender is not TextBox box || box.Tag is not string role) return;
         string txt = box.Text.Trim();
+        // Only auto-apply live while typing once a full 6-digit hex is entered
         if ((txt.Length != 6 && txt.Length != 7) || !ColorPalettePresets.TryParseRgb(txt, out byte r, out byte g, out byte b))
             return;
 
-        string hex = $"#{r:X2}{g:X2}{b:X2}";
+        ApplyTypedRoleColor(role, $"#{r:X2}{g:X2}{b:X2}");
+    }
+
+    private void OnCustomColorHexCommit(object sender, RoutedEventArgs e)
+    {
+        if (_loadingUi || sender is not TextBox box || box.Tag is not string role) return;
+        string txt = box.Text.Trim();
+        if (ColorPalettePresets.TryParseRgb(txt, out byte r, out byte g, out byte b))
+        {
+            string hex = $"#{r:X2}{g:X2}{b:X2}";
+            ApplyTypedRoleColor(role, hex);
+        }
+        else
+        {
+            // Restore valid colour if invalid partial string was left in the box
+            RefreshCustomColorEditorValues();
+        }
+    }
+
+    private void ApplyTypedRoleColor(string role, string hex)
+    {
         if (role == "Annotation")
         {
             _settings.DefaultAnnotationColor = hex;
             if (_colorEditors.TryGetValue(role, out var pair))
-                pair.Swatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+                pair.Swatch.Background = new SolidColorBrush(FrameBitmapBridge.ParseHexColor(hex, Colors.Teal));
+            PersistPaletteSettings($"Saved Annotation ({hex})");
             return;
         }
 
@@ -716,6 +778,7 @@ public partial class MainHubWindow : Window
         _settings.CustomPalette.SetValue(role, hex);
         ThemeService.Apply(_settings);
         RefreshCustomColorEditorValues();
+        PersistPaletteSettings($"Saved {role} ({hex})");
     }
 
     private void OnPalettePresetChanged(object sender, SelectionChangedEventArgs e)
@@ -726,6 +789,8 @@ public partial class MainHubWindow : Window
             _settings.ColorPalettePreset = id;
             ThemeService.Apply(_settings);
             RefreshCustomColorEditorValues();
+            string name = id == ColorPalettePresets.CustomPresetId ? "Custom palette" : ColorPalettePresets.GetPreset(id).DisplayName.Replace(" (Default)", "");
+            PersistPaletteSettings($"Saved {name}");
         }
     }
 
@@ -738,7 +803,7 @@ public partial class MainHubWindow : Window
         _loadingUi = false;
         ThemeService.Apply(_settings);
         RefreshCustomColorEditorValues();
-        SettingsSavedLabel.Text = "Copied into Custom — tweak any colour above.";
+        PersistPaletteSettings("Custom palette ready — tweak any colour");
     }
 
     private void OnResetPaletteClick(object sender, RoutedEventArgs e)
@@ -752,7 +817,7 @@ public partial class MainHubWindow : Window
         _loadingUi = false;
         ThemeService.Apply(_settings);
         RefreshCustomColorEditorValues();
-        SettingsSavedLabel.Text = "Reset to Midnight Teal default.";
+        PersistPaletteSettings("Reset to Midnight Teal");
     }
 
     private void OnAppearancePreviewChanged(object sender, SelectionChangedEventArgs e)
@@ -763,6 +828,7 @@ public partial class MainHubWindow : Window
             _settings.ThemeMode = mode;
             ThemeService.Apply(_settings);
             RefreshCustomColorEditorValues();
+            PersistPaletteSettings($"Saved theme mode ({mode})");
         }
     }
 
@@ -831,6 +897,17 @@ public partial class MainHubWindow : Window
 
         _settings.ThemeMode = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
         _settings.ColorPalettePreset = (PalettePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? ColorPalettePresets.DefaultPresetId;
+        foreach (var (role, (_, hexBox)) in _colorEditors)
+        {
+            if (ColorPalettePresets.TryParseRgb(hexBox.Text.Trim(), out byte r, out byte g, out byte b))
+            {
+                string hex = $"#{r:X2}{g:X2}{b:X2}";
+                if (role == "Annotation")
+                    _settings.DefaultAnnotationColor = hex;
+                else if (string.Equals(_settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+                    _settings.CustomPalette.SetValue(role, hex);
+            }
+        }
         _settings.GlassMode = (GlassModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.MotionMode = (MotionModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.PreferredOcrLanguage = (OcrLangBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";

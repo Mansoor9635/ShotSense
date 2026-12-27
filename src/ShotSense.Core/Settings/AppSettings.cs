@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ShotSense.Core.Media;
 
 namespace ShotSense.Core.Settings;
@@ -210,14 +211,14 @@ public sealed class AppSettings
         DefaultBlurRadius = 16;
     }
 
-    public ImageQualityProfile ActiveImageProfile => QualityProfiles.GetImage(ImageQualityPreset);
-    public CaptureQualityProfile ActiveCaptureProfile => QualityProfiles.GetCapture(CaptureSourcePreset);
-    public Mp4QualityProfile ActiveMp4Profile => QualityProfiles.GetMp4(Mp4QualityPreset);
-    public GifQualityProfile ActiveGifProfile => QualityProfiles.GetGif(GifQualityPreset);
-    public ScrollQualityProfile ActiveScrollProfile => QualityProfiles.GetScroll(ScrollQualityPreset);
-    public OcrQualityProfile ActiveOcrProfile => QualityProfiles.GetOcr(OcrQualityPreset);
-    public RedactionQualityProfile ActiveRedactionProfile => QualityProfiles.GetRedaction(DefaultBlurMode);
-    public ThumbnailQualityProfile ActiveThumbnailProfile => QualityProfiles.GetThumbnail(ThumbnailQualityPreset);
+    [JsonIgnore] public ImageQualityProfile ActiveImageProfile => QualityProfiles.GetImage(ImageQualityPreset);
+    [JsonIgnore] public CaptureQualityProfile ActiveCaptureProfile => QualityProfiles.GetCapture(CaptureSourcePreset);
+    [JsonIgnore] public Mp4QualityProfile ActiveMp4Profile => QualityProfiles.GetMp4(Mp4QualityPreset);
+    [JsonIgnore] public GifQualityProfile ActiveGifProfile => QualityProfiles.GetGif(GifQualityPreset);
+    [JsonIgnore] public ScrollQualityProfile ActiveScrollProfile => QualityProfiles.GetScroll(ScrollQualityPreset);
+    [JsonIgnore] public OcrQualityProfile ActiveOcrProfile => QualityProfiles.GetOcr(OcrQualityPreset);
+    [JsonIgnore] public RedactionQualityProfile ActiveRedactionProfile => QualityProfiles.GetRedaction(DefaultBlurMode);
+    [JsonIgnore] public ThumbnailQualityProfile ActiveThumbnailProfile => QualityProfiles.GetThumbnail(ThumbnailQualityPreset);
 
     public void Save(string? customPath = null)
     {
@@ -229,7 +230,7 @@ public sealed class AppSettings
     public string GetHotkey(string action) =>
         Hotkeys.TryGetValue(action, out var v) ? v : string.Empty;
 
-    public string DefaultImageExtension => ActiveImageProfile.Extension;
+    [JsonIgnore] public string DefaultImageExtension => ActiveImageProfile.Extension;
 
     public string NextOutputPath(string prefix, string extension)
     {
