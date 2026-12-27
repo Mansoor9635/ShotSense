@@ -139,6 +139,11 @@ public partial class MainHubWindow : Window
             UpdateHeaderSubtitle();
             HighlightThemeModeButtons();
             HighlightActivePaletteChip();
+            RefreshTabTextColors();
+            bool prev = _loadingUi;
+            _loadingUi = true;
+            SelectComboTag(PalettePresetBox, _settings.ColorPalettePreset);
+            _loadingUi = prev;
             RefreshCustomColorEditorValues();
             StartHeroPrismAnimation();
         });
@@ -225,6 +230,8 @@ public partial class MainHubWindow : Window
         KeyOcr.Text = _settings.GetHotkey("Ocr");
         KeyRuler.Text = _settings.GetHotkey("Ruler");
         KeyPicker.Text = _settings.GetHotkey("ColorPicker");
+        if (QuickMenuChordBadge is not null)
+            QuickMenuChordBadge.Text = $"Active: {_settings.GetHotkey("QuickMenu")}";
     }
 
     public void RefreshRecentStrip(IReadOnlyList<RecentCaptureEntry> entries)
@@ -331,13 +338,14 @@ public partial class MainHubWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
 
-            row.Children.Add(new TextBlock
+            var lblBlock = new TextBlock
             {
                 Text = label,
                 FontSize = 12,
-                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary"),
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            lblBlock.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
+            row.Children.Add(lblBlock);
 
             var box = new TextBox
             {
@@ -428,7 +436,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.4"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.5"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -549,25 +557,26 @@ public partial class MainHubWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
 
-            row.Children.Add(new TextBlock
+            var colorLbl = new TextBlock
             {
                 Text = label,
                 FontSize = 11.5,
-                Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary"),
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            colorLbl.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
+            row.Children.Add(colorLbl);
 
             var swatch = new Border
             {
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(7),
-                BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
                 BorderThickness = new Thickness(1),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = $"Click to pick {label}"
             };
+            swatch.SetResourceReference(Border.BorderBrushProperty, "Brush.BorderStrong");
             swatch.MouseLeftButtonDown += (_, _) => OpenColorRolePicker(role, label);
             Grid.SetColumn(swatch, 1);
             row.Children.Add(swatch);
@@ -980,6 +989,18 @@ public partial class MainHubWindow : Window
             HighlightActivePaletteChip();
             RefreshCustomColorEditorValues();
         }
+        RefreshTabTextColors();
+    }
+
+    private void RefreshTabTextColors()
+    {
+        bool isCapture = CaptureTabView.Visibility == Visibility.Visible;
+        var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
+        var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+        TabCaptureBtn.Background = System.Windows.Media.Brushes.Transparent;
+        TabSettingsBtn.Background = System.Windows.Media.Brushes.Transparent;
+        if (TabCaptureBtn.Content is TextBlock cTb) cTb.Foreground = isCapture ? onAccent : primary;
+        if (TabSettingsBtn.Content is TextBlock sTb) sTb.Foreground = !isCapture ? onAccent : primary;
     }
 
     private void OnShowCaptureTab(object sender, RoutedEventArgs e) => HighlightActiveTab(true);
@@ -996,6 +1017,24 @@ public partial class MainHubWindow : Window
     private void OnPickerClick(object sender, RoutedEventArgs e) => _triggerPicker();
     private void OnOpenFileClick(object sender, RoutedEventArgs e) => _onOpenFile();
     private void OnSummonQuickMenuClick(object sender, RoutedEventArgs e) => _onSummonQuickMenu();
+
+    private void OnQuickBubbleToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingUi) return;
+        _settings.ShowFloatingQuickBubble = ChkQuickBubble.IsChecked == true;
+        _onSettingsSaved();
+    }
+
+    private void OnQuickMenuPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string chord) return;
+        _settings.Hotkeys["QuickMenu"] = chord;
+        if (_hotkeyBoxes.TryGetValue("QuickMenu", out var box))
+            box.Text = chord;
+        QuickMenuChordBadge.Text = $"Active: {chord}";
+        _onSettingsSaved();
+        SettingsSavedLabel.Text = $"Quick Menu shortcut set to {chord}";
+    }
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {

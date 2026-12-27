@@ -22,13 +22,13 @@ public partial class QuickActionMenuWindow : Window
 {
     private static readonly QuickMenuAction[] MenuActions =
     [
-        new("Region", "Region Capture", "S", "Glyph.Region", IsAccent: true),
-        new("Window", "Window Capture", "W", "Glyph.Window"),
+        new("Region", "Region", "S", "Glyph.Region", IsAccent: true),
+        new("Window", "Window", "W", "Glyph.Window"),
         new("Fullscreen", "Full Screen", "F", "Glyph.Fullscreen"),
         new("Scroll", "Scroll Capture", "L", "Glyph.Scroll"),
         new("RecordMp4", "Record MP4", "R", "Glyph.Record", IsDanger: true),
         new("RecordGif", "Record GIF", "G", "Glyph.Gif"),
-        new("Ocr", "OCR Text Snip", "O", "Glyph.Ocr"),
+        new("Ocr", "OCR Snip", "O", "Glyph.Ocr"),
         new("Ruler", "Ruler & Caliper", "M", "Glyph.Ruler"),
         new("ColorPicker", "Colour Picker", "C", "Glyph.Picker"),
         new("OpenFile", "Open Any File", "I", "Glyph.OpenFile")
@@ -183,8 +183,8 @@ public partial class QuickActionMenuWindow : Window
         double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? mon.DpiScaleX;
         double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? mon.DpiScaleY;
 
-        int winW = (int)Math.Ceiling(Math.Max(360, ActualWidth) * dpiX);
-        int winH = (int)Math.Ceiling(Math.Max(340, ActualHeight) * dpiY);
+        int winW = (int)Math.Ceiling(Math.Max(428, ActualWidth) * dpiX);
+        int winH = (int)Math.Ceiling(Math.Max(360, ActualHeight) * dpiY);
 
         var (cx, cy) = DisplayTopology.ClampIntoWorkArea(pxX - winW / 2, pxY - winH / 3, winW, winH, mon.WorkRect, margin: 10);
         Left = cx / dpiX;
@@ -237,9 +237,9 @@ public partial class QuickActionMenuWindow : Window
 
     private void Dismiss()
     {
-        if (_closing) return;
+        if (_closing || !IsLoaded) return;
         _closing = true;
-        Close();
+        Dispatcher.BeginInvoke(() => { try { Close(); } catch { } });
     }
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)

@@ -20,13 +20,15 @@ public enum BackdropKind
 /// </summary>
 public static class WindowBackdropService
 {
+    internal static bool SuppressCaptureExclusion { get; set; }
+
     public static void Apply(Window window, BackdropKind kind, AppSettings settings, bool excludeFromCapture = true)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == 0) return;
 
         // Always keep ShotSense's own UI out of screenshots & recordings when enabled!
-        if (excludeFromCapture && settings.ExcludeOwnUiFromCapture)
+        if (!SuppressCaptureExclusion && excludeFromCapture && settings.ExcludeOwnUiFromCapture)
             Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_EXCLUDEFROMCAPTURE);
         else
             Win32Native.SetWindowDisplayAffinity(hwnd, Win32Native.WDA_NONE);
@@ -62,7 +64,7 @@ public static class WindowBackdropService
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd != 0)
-            Win32Native.SetWindowDisplayAffinity(hwnd, exclude ? Win32Native.WDA_EXCLUDEFROMCAPTURE : Win32Native.WDA_NONE);
+            Win32Native.SetWindowDisplayAffinity(hwnd, (!SuppressCaptureExclusion && exclude) ? Win32Native.WDA_EXCLUDEFROMCAPTURE : Win32Native.WDA_NONE);
     }
 
     public static void SetClickThrough(Window window, bool enable)

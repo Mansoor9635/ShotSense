@@ -96,10 +96,10 @@ public partial class ColorPalettePickerDialog : Window
             SvHueBg.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(hr, hg, hb));
             NewSwatch.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
 
-            double svW = Math.Max(1, SvHost.ActualWidth > 0 ? SvHost.ActualWidth : 324);
+            double svW = Math.Max(1, SvHost.ActualWidth > 0 ? SvHost.ActualWidth : 348);
             double svH = Math.Max(1, SvHost.ActualHeight > 0 ? SvHost.ActualHeight : 176);
-            Canvas.SetLeft(SvThumb, _s * svW - 7);
-            Canvas.SetTop(SvThumb, (1.0 - _v) * svH - 7);
+            Canvas.SetLeft(SvThumb, Math.Clamp(_s * svW - 7, 0, Math.Max(0, svW - 14)));
+            Canvas.SetTop(SvThumb, Math.Clamp((1.0 - _v) * svH - 7, 0, Math.Max(0, svH - 14)));
 
             double hueW = Math.Max(1, HueHost.ActualWidth > 0 ? HueHost.ActualWidth : 324);
             Canvas.SetLeft(HueThumb, Math.Clamp((_h / 360.0) * hueW - 4, 0, hueW - 8));
@@ -124,6 +124,12 @@ public partial class ColorPalettePickerDialog : Window
         {
             _syncing = false;
         }
+    }
+
+    private void OnPickerSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        SyncUiFromHsv(updateHexBox: false, invokeLive: false);
     }
 
     private void OnSvDown(object sender, MouseButtonEventArgs e)

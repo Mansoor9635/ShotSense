@@ -35,10 +35,15 @@ public partial class App : System.Windows.Application
             // Manifest already enforces PerMonitorV2 on supported Windows builds
         }
 
-        // Headless self-verification CLI switch for automated diagnostics
+        // Headless self-verification CLI switches for automated diagnostics & live UI screenshot verification
         if (e.Args.Length > 0 && string.Equals(e.Args[0], "--verify-core", StringComparison.OrdinalIgnoreCase))
         {
             RunSelfVerify(e.Args.Length > 1 ? e.Args[1] : Path.Combine(Path.GetTempPath(), "shotsense_verify"));
+            return;
+        }
+        if (e.Args.Length > 0 && string.Equals(e.Args[0], "--verify-ui", StringComparison.OrdinalIgnoreCase))
+        {
+            RunLiveUiVerify(e.Args.Length > 1 ? e.Args[1] : Path.Combine(Path.GetTempPath(), "shotsense_ui_verify"));
             return;
         }
 
@@ -227,6 +232,189 @@ public partial class App : System.Windows.Application
             lines.Add($"STATUS=FAIL");
             lines.Add(ex.ToString());
             File.WriteAllLines(reportPath, lines);
+            Shutdown(1);
+        }
+    }
+
+    private void RunLiveUiVerify(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        string reportPath = Path.Combine(outDir, "ui_verify_report.txt");
+        string tempSettingsPath = Path.Combine(outDir, "test_settings.json");
+        var log = new List<string>();
+
+        static void PumpFrames(int delayMs = 380)
+        {
+            var deadline = DateTime.UtcNow.AddMilliseconds(delayMs);
+            while (DateTime.UtcNow < deadline)
+            {
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                var timer = new System.Windows.Threading.DispatcherTimer(
+                    TimeSpan.FromMilliseconds(25),
+                    System.Windows.Threading.DispatcherPriority.Background,
+                    (_, _) => frame.Continue = false,
+                    System.Windows.Threading.Dispatcher.CurrentDispatcher);
+                timer.Start();
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                timer.Stop();
+            }
+        }
+
+        static void SnapWindow(Window win, string pngPath)
+        {
+            win.UpdateLayout();
+            Win32Native.DwmFlush();
+            PumpFrames(240);
+            var src = PresentationSource.FromVisual(win);
+            double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            int x = (int)Math.Round(win.Left * dpiX);
+            int y = (int)Math.Round(win.Top * dpiY);
+            int w = Math.Max(10, (int)Math.Round(win.ActualWidth * dpiX));
+            int h = Math.Max(10, (int)Math.Round(win.ActualHeight * dpiY));
+            var vb = Win32Native.GetVirtualScreenBounds();
+            x = Math.Clamp(x, vb.Left, vb.Right - 1);
+            y = Math.Clamp(y, vb.Top, vb.Bottom - 1);
+            w = Math.Clamp(w, 1, vb.Right - x);
+            h = Math.Clamp(h, 1, vb.Bottom - y);
+            var cap = GdiScreenCapturer.CaptureRegion(x, y, w, h, includeCursor: false);
+            FrameBitmapBridge.SavePng(FrameBitmapBridge.ToBitmapSource(cap), pngPath);
+        }
+
+        try
+        {
+            WindowBackdropService.SuppressCaptureExclusion = true;
+            var settings = new AppSettings { CustomSavePath = tempSettingsPath, ShowFloatingQuickBubble = false };
+            ThemeService.Apply(settings);
+
+            var hub = new Windows.MainHubWindow(
+                settings,
+                () => "DXGI Desktop Duplication (D3D11)",
+                _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.5", null, null)),
+                (_, _) => Task.CompletedTask,
+                _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
+                () => settings.Save());
+
+            hub.Show();
+            hub.Activate();
+            PumpFrames(650);
+
+            // 1. Capture tab (check NO automatic restore banner, 3D prism, scaled icons)
+            SnapWindow(hub, Path.Combine(outDir, "01_hub_capture.png"));
+            log.Add($"01_HubCapture={hub.ActualWidth:0}x{hub.ActualHeight:0}");
+
+            // 2. Delete undo banner (ONLY appears after deleting a file!)
+            hub.ShowDeleteUndoBanner("sample_shot.png");
+            PumpFrames(220);
+            SnapWindow(hub, Path.Combine(outDir, "02_delete_undo_banner.png"));
+            hub.HideDeleteUndoBanner();
+            log.Add("02_DeleteUndoBanner=CAPTURED");
+
+            // 3. Switch to Settings tab & scroll down to Appearance
+            var tabSettingsBtn = (System.Windows.Controls.Button)hub.FindName("TabSettingsBtn");
+            tabSettingsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(450);
+            SnapWindow(hub, Path.Combine(outDir, "03_hub_settings_dark.png"));
+            log.Add("03_SettingsDark=CAPTURED");
+
+            // 4. Open ColorPalettePickerDialog via REAL ShowDialog(), verify Apply & Save button is fully visible INSIDE window bounds!
+            bool applyHit = false;
+            var dlg = new Windows.ColorPalettePickerDialog(
+                "Accent",
+                settings.GetActiveColorPalette(true).Accent,
+                settings.GetActiveColorPalette(true).Window,
+                hex =>
+                {
+                    settings.ColorPalettePreset = ColorPalettePresets.CustomPresetId;
+                    settings.CustomPalette.Accent = hex;
+                    ThemeService.Apply(settings);
+                })
+            {
+                Owner = hub
+            };
+            bool? dlgRes = null;
+            var autoCloseTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+            int step = 0;
+            autoCloseTimer.Tick += (_, _) =>
+            {
+                if (step == 0)
+                {
+                    step = 1;
+                    var hexBox = (System.Windows.Controls.TextBox)dlg.FindName("HexBox");
+                    hexBox.Text = "#F97316";
+                    autoCloseTimer.Interval = TimeSpan.FromMilliseconds(400);
+                }
+                else
+                {
+                    autoCloseTimer.Stop();
+                    var applyBtn = (System.Windows.Controls.Button)dlg.FindName("BtnApplyColor");
+                    var cancelBtn = (System.Windows.Controls.Button)dlg.FindName("BtnCancel");
+                    dlg.UpdateLayout();
+                    var applyPt = applyBtn.TransformToAncestor(dlg).Transform(new System.Windows.Point(0, applyBtn.ActualHeight));
+                    applyHit = applyBtn.IsVisible && cancelBtn.IsVisible && applyPt.Y <= dlg.ActualHeight;
+                    log.Add($"ColorPicker_Size={dlg.ActualWidth:0}x{dlg.ActualHeight:0}, ApplyBtnBottom={applyPt.Y:0}, ApplyVisibleInBounds={applyHit}");
+                    SnapWindow(dlg, Path.Combine(outDir, "04_color_picker_dialog.png"));
+                    applyBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                }
+            };
+            autoCloseTimer.Start();
+            dlgRes = dlg.ShowDialog();
+            if (dlgRes == true)
+            {
+                settings.ColorPalettePreset = ColorPalettePresets.CustomPresetId;
+                settings.CustomPalette.Accent = dlg.SelectedHex;
+                ThemeService.Apply(settings);
+                settings.Save();
+            }
+            PumpFrames(300);
+
+            // Switch back to Capture tab & reload from disk to prove persistence across screens & restarts!
+            var reloaded = AppSettings.Load(tempSettingsPath);
+            bool persistedOrange = dlgRes == true &&
+                                   string.Equals(reloaded.ColorPalettePreset, "Custom", StringComparison.OrdinalIgnoreCase) &&
+                                   string.Equals(reloaded.CustomPalette.Accent, "#F97316", StringComparison.OrdinalIgnoreCase);
+            log.Add($"ColorPicker_DialogResult={dlgRes}, PersistedPreset={reloaded.ColorPalettePreset}, PersistedAccent={reloaded.CustomPalette.Accent}, OK={persistedOrange}");
+
+            var tabCaptureBtn = (System.Windows.Controls.Button)hub.FindName("TabCaptureBtn");
+            tabCaptureBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(450);
+            SnapWindow(hub, Path.Combine(outDir, "05_hub_custom_orange_persisted.png"));
+
+            // 5. Switch to Light theme while in Custom mode -> verify surfaces flip Light while keeping orange Accent!
+            tabSettingsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(280);
+            var btnLight = (System.Windows.Controls.Button)hub.FindName("BtnThemeLight");
+            btnLight.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(450);
+            SnapWindow(hub, Path.Combine(outDir, "06_hub_light_with_custom_accent.png"));
+            var reloadedLight = AppSettings.Load(tempSettingsPath);
+            log.Add($"LightMode_ThemeMode={reloadedLight.ThemeMode}, Window={reloadedLight.CustomPalette.Window}, Accent={reloadedLight.CustomPalette.Accent}");
+
+            // 6. Capture scrolled Settings showing Quick Menu shortcut presets (works with bubble hidden!)
+            var settingsScroller = (System.Windows.Controls.ScrollViewer)hub.FindName("SettingsTabView");
+            settingsScroller.ScrollToVerticalOffset(880);
+            PumpFrames(300);
+            SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_quickmenu.png"));
+
+            // 7. Test QuickActionMenuWindow with floating bubble hidden!
+            var quickMenu = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
+            quickMenu.Show();
+            PumpFrames(450);
+            SnapWindow(quickMenu, Path.Combine(outDir, "07_quick_menu_popup.png"));
+            log.Add("07_QuickMenu=CAPTURED");
+
+            log.Add($"UI_STATUS={(applyHit && persistedOrange ? "PASS" : "FAIL")}");
+            File.WriteAllLines(reportPath, log);
+            try { quickMenu.Close(); } catch { }
+            try { hub.Close(); } catch { }
+            Environment.Exit(applyHit && persistedOrange ? 0 : 1);
+        }
+        catch (Exception ex)
+        {
+            log.Add("UI_STATUS=FAIL");
+            log.Add(ex.ToString());
+            File.WriteAllLines(reportPath, log);
             Shutdown(1);
         }
     }

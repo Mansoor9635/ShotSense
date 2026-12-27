@@ -222,9 +222,11 @@ public sealed class AppSettings
     [JsonIgnore] public RedactionQualityProfile ActiveRedactionProfile => QualityProfiles.GetRedaction(DefaultBlurMode);
     [JsonIgnore] public ThumbnailQualityProfile ActiveThumbnailProfile => QualityProfiles.GetThumbnail(ThumbnailQualityPreset);
 
+    [JsonIgnore] public string? CustomSavePath { get; set; }
+
     public void Save(string? customPath = null)
     {
-        string path = customPath ?? DefaultPath;
+        string path = customPath ?? CustomSavePath ?? DefaultPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
