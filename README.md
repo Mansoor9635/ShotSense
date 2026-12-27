@@ -8,15 +8,15 @@ A self-contained, Liquid Glass Windows 10/11 replacement for the basic Windows S
 
 ## Download
 
-- **[Download ShotSense v1.0.2 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.2/ShotSense-Setup-1.0.2.exe)** — `86.16 MB` · self-contained Inno Setup installer (no extra prerequisites)
+- **[Download ShotSense v1.0.3 Installer (Windows x64)](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.3/ShotSense-Setup-1.0.3.exe)** — `86.16 MB` · self-contained Inno Setup installer (no extra prerequisites)
 - **[All Releases / Latest](https://github.com/Mansoor9635/ShotSense/releases/latest)**
-- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.2/ShotSense-Setup-1.0.2.exe.sha256):** `0952e6a1c7b50deb6a86872d4e68d3863eb512acacdf525f34ea75df8843729f`
+- **[SHA-256 Checksum](https://github.com/Mansoor9635/ShotSense/releases/download/v1.0.3/ShotSense-Setup-1.0.3.exe.sha256):** `61f2a35982d8e4be6c04e900405b2fdad4ebd7b46e727119b9be88510f15963c`
 
 ---
 
 ## Distribution & In-App Updates
 
-ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.2.exe` via Inno Setup 6) — no separate portable build is maintained.
+ShotSense ships **exclusively as a proper Windows installer** (`ShotSense-Setup-1.0.3.exe` via Inno Setup 6) — no separate portable build is maintained.
 
 - **Built-in updater:** Checks GitHub Releases (`Mansoor9635/ShotSense`), downloads the verified Inno Setup installer, validates its PE signature and **SHA-256** checksum, and upgrades in place automatically.
 - **No extra prerequisites:** Bundles the self-contained ReadyToRun .NET 8 x64 runtime, native `d3dcompiler_47.dll` HLSL shader compiler, `Segoe UI Variable`, and `Segoe Fluent Icons`.
@@ -67,6 +67,6 @@ Uses `Ctrl+Alt+Shift` chords to avoid clashes with Windows Snipping Tool (`Win+S
 # Run full unit & native integration test suite
 dotnet test ShotSense.sln -c Release
 
-# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.2.exe + .sha256)
+# Build the Windows Installer (outputs publish/ShotSense-Setup-1.0.3.exe + .sha256)
 .\installer\build-installer.ps1
 ```
