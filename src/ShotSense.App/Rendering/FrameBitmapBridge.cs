@@ -48,7 +48,16 @@ public static class FrameBitmapBridge
     public static void SaveJpeg(BitmapSource bitmap, string filePath, int quality = 100)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
-        var encoder = new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 90, 100) };
+        var encoder = new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 50, 100) };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        encoder.Save(fs);
+    }
+
+    public static void SaveBmpLossless(BitmapSource bitmap, string filePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+        var encoder = new BmpBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
         encoder.Save(fs);
@@ -63,15 +72,35 @@ public static class FrameBitmapBridge
         encoder.Save(fs);
     }
 
-    public static void SaveBitmap(BitmapSource bitmap, string filePath)
+    public static void SaveBitmap(BitmapSource bitmap, string filePath, int jpegQuality = 100)
     {
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
         if (ext == ".jpg" || ext == ".jpeg")
-            SaveJpeg(bitmap, filePath, quality: 100);
+            SaveJpeg(bitmap, filePath, quality: jpegQuality);
         else if (ext == ".tif" || ext == ".tiff")
             SaveTiffLossless(bitmap, filePath);
+        else if (ext == ".bmp")
+            SaveBmpLossless(bitmap, filePath);
         else
             SavePng(bitmap, filePath);
+    }
+
+    public static BitmapSource RetagDpi(BitmapSource source, double dpiX, double dpiY)
+    {
+        if (dpiX <= 0 || dpiY <= 0 || (Math.Abs(source.DpiX - dpiX) < 0.5 && Math.Abs(source.DpiY - dpiY) < 0.5))
+            return source;
+        int w = source.PixelWidth;
+        int h = source.PixelHeight;
+        int stride = w * 4;
+        var bgra = source.Format == PixelFormats.Bgra32 || source.Format == PixelFormats.Pbgra32
+            ? source
+            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        byte[] pixels = new byte[stride * h];
+        bgra.CopyPixels(pixels, stride, 0);
+        var wb = new WriteableBitmap(w, h, dpiX, dpiY, bgra.Format, null);
+        wb.WritePixels(new Int32Rect(0, 0, w, h), pixels, stride, 0);
+        wb.Freeze();
+        return wb;
     }
 
     /// <summary>

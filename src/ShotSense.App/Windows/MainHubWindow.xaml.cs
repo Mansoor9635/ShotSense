@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Media;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Settings;
 using ShotSense.Core.Updates;
@@ -119,15 +120,16 @@ public partial class MainHubWindow : Window
 
     private void UpdateHeaderSubtitle()
     {
-        string backend = _getBackendName().Contains("DXGI") ? "DXGI D3D11" : "GDI";
-        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
-        {
-            "JPEG" => "JPEG (lossy q=100)",
-            "TIFF" => "TIFF (uncompressed lossless)",
-            _ => "PNG (lossless)"
-        };
-        SubtitleStatus.Text = $"{backend} · {fmt} · {GlassCapabilityService.GetStatusSummary(_settings)}";
+        string capLabel = _settings.ActiveCaptureProfile.ForceGdi
+            ? "GDI BitBlt"
+            : (_getBackendName().Contains("DXGI") ? "DXGI D3D11" : "GDI");
+        SubtitleStatus.Text = $"{capLabel} · {_settings.ActiveImageProfile.ShortLabel} · MP4 {_settings.ActiveMp4Profile.ShortLabel} · {GlassCapabilityService.GetStatusSummary(_settings)}";
         GlassStatusHint.Text = $"Active rendering mode: {GlassCapabilityService.GetStatusSummary(_settings)}";
+
+        DescFullscreen.Text = $"All monitors, {_settings.ActiveImageProfile.ShortLabel}";
+        DescScroll.Text = $"{_settings.ActiveScrollProfile.ShortLabel} · native BGRA";
+        DescRecordMp4.Text = $"H.264 · {_settings.ActiveMp4Profile.ShortLabel} (lossy)";
+        DescRecordGif.Text = $"{_settings.ActiveGifProfile.ShortLabel} · 8-bit";
 
         KeyRegion.Text = _settings.GetHotkey("Region");
         KeyWindow.Text = _settings.GetHotkey("Window");
@@ -201,7 +203,7 @@ public partial class MainHubWindow : Window
                 });
 
                 var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-                if (entry.Kind is "PNG" or "JPG")
+                if (entry.Kind is "PNG" or "JPG" or "TIF" or "BMP")
                 {
                     actions.Children.Add(MakeMiniAction("Copy", () => _copyRecent(entry.FilePath)));
                     actions.Children.Add(MakeMiniAction("Pin", () => _pinRecent(entry.FilePath)));
@@ -309,6 +311,7 @@ public partial class MainHubWindow : Window
             ChkCopyAutoSave.IsChecked = _settings.CopyAutoSaves;
             ChkAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
             ChkExcludeUi.IsChecked = _settings.ExcludeOwnUiFromCapture;
+            ChkPreserveDpi.IsChecked = _settings.PreserveDpiMetadata;
             ChkStartup.IsChecked = StartupRegistrationService.IsRegistered() || _settings.LaunchAtStartup;
             ChkMinimizeToTray.IsChecked = _settings.MinimizeToTrayOnClose;
             ChkIncludeCursor.IsChecked = _settings.IncludeCursorInRecordings;
@@ -319,20 +322,19 @@ public partial class MainHubWindow : Window
             SelectComboText(MotionModeBox, _settings.MotionMode);
             SelectComboText(DelayBox, _settings.CaptureDelaySeconds.ToString());
             SelectComboText(CountdownBox, _settings.RecordingCountdownSeconds.ToString());
-            SelectComboText(Mp4FpsBox, _settings.Mp4Fps.ToString());
-            SelectComboText(GifFpsBox, _settings.GifFps.ToString());
-            SelectComboText(RedactDefaultBox, _settings.DefaultBlurMode);
 
-            FormatBox.SelectedIndex = _settings.DefaultImageFormat.ToUpperInvariant() switch
-            {
-                "TIFF" => 1,
-                "JPEG" => 2,
-                _ => 0
-            };
+            PopulateQualityCombo(ImageQualityBox, QualityProfiles.Image.Select(p => (p.Id, p.DisplayName)), _settings.ImageQualityPreset);
+            PopulateQualityCombo(CaptureQualityBox, QualityProfiles.Capture.Select(p => (p.Id, p.DisplayName)), _settings.CaptureSourcePreset);
+            PopulateQualityCombo(Mp4QualityBox, QualityProfiles.Mp4.Select(p => (p.Id, p.DisplayName)), _settings.Mp4QualityPreset);
+            PopulateQualityCombo(GifQualityBox, QualityProfiles.Gif.Select(p => (p.Id, p.DisplayName)), _settings.GifQualityPreset);
+            PopulateQualityCombo(ScrollQualityBox, QualityProfiles.Scroll.Select(p => (p.Id, p.DisplayName)), _settings.ScrollQualityPreset);
+            PopulateQualityCombo(OcrQualityBox, QualityProfiles.Ocr.Select(p => (p.Id, p.DisplayName)), _settings.OcrQualityPreset);
+            PopulateQualityCombo(RedactDefaultBox, QualityProfiles.Redaction.Select(p => (p.Id, p.DisplayName)), _settings.DefaultBlurMode);
+            PopulateQualityCombo(ThumbnailQualityBox, QualityProfiles.Thumbnail.Select(p => (p.Id, p.DisplayName)), _settings.ThumbnailQualityPreset);
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.1"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.2"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -349,6 +351,36 @@ public partial class MainHubWindow : Window
         {
             _loadingUi = false;
         }
+    }
+
+    private static void PopulateQualityCombo(ComboBox box, IEnumerable<(string Id, string Label)> items, string selectedId)
+    {
+        box.Items.Clear();
+        foreach (var (id, label) in items)
+            box.Items.Add(new ComboBoxItem { Content = label, Tag = id });
+        var match = box.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, selectedId, StringComparison.OrdinalIgnoreCase));
+        box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
+    }
+
+    private static void SelectComboTag(ComboBox box, string tag)
+    {
+        var match = box.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, tag, StringComparison.OrdinalIgnoreCase));
+        box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
+    }
+
+    private void OnSetAllQualityMaxClick(object sender, RoutedEventArgs e)
+    {
+        SelectComboTag(ImageQualityBox, QualityProfiles.DefaultImageId);
+        SelectComboTag(CaptureQualityBox, QualityProfiles.DefaultCaptureId);
+        SelectComboTag(Mp4QualityBox, QualityProfiles.DefaultMp4Id);
+        SelectComboTag(GifQualityBox, QualityProfiles.DefaultGifId);
+        SelectComboTag(ScrollQualityBox, QualityProfiles.DefaultScrollId);
+        SelectComboTag(OcrQualityBox, QualityProfiles.DefaultOcrId);
+        SelectComboTag(RedactDefaultBox, QualityProfiles.DefaultRedactionId);
+        SelectComboTag(ThumbnailQualityBox, QualityProfiles.DefaultThumbnailId);
+        SettingsSavedLabel.Text = "All set to Lossless / Max — click Save preferences to apply.";
     }
 
     private static void SelectComboText(ComboBox box, string value)
@@ -429,14 +461,39 @@ public partial class MainHubWindow : Window
         _settings.ThemeMode = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
         _settings.GlassMode = (GlassModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.MotionMode = (MotionModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
-        _settings.DefaultImageFormat = (FormatBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Png";
-        _settings.DefaultBlurMode = (RedactDefaultBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Blackout";
         _settings.PreferredOcrLanguage = (OcrLangBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
+
+        // Apply per-feature quality profiles cleanly
+        var imgProfile = QualityProfiles.GetImage((ImageQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        _settings.ImageQualityPreset = imgProfile.Id;
+        _settings.DefaultImageFormat = imgProfile.Format;
+        _settings.JpegQuality = imgProfile.JpegQuality;
+
+        _settings.CaptureSourcePreset = QualityProfiles.GetCapture((CaptureQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
+
+        var mp4Profile = QualityProfiles.GetMp4((Mp4QualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        _settings.Mp4QualityPreset = mp4Profile.Id;
+        _settings.Mp4Fps = mp4Profile.Fps;
+        _settings.Mp4BitrateKbps = mp4Profile.BitrateKbps;
+
+        var gifProfile = QualityProfiles.GetGif((GifQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        _settings.GifQualityPreset = gifProfile.Id;
+        _settings.GifFps = gifProfile.Fps;
+        _settings.GifMaxWidth = gifProfile.MaxWidth;
+
+        _settings.ScrollQualityPreset = QualityProfiles.GetScroll((ScrollQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
+        _settings.OcrQualityPreset = QualityProfiles.GetOcr((OcrQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
+        _settings.ThumbnailQualityPreset = QualityProfiles.GetThumbnail((ThumbnailQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
+
+        var redactProfile = QualityProfiles.GetRedaction((RedactDefaultBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        _settings.DefaultBlurMode = redactProfile.Mode;
+        _settings.DefaultBlurRadius = redactProfile.DefaultRadius;
 
         _settings.ShowFloatingToolbar = ChkFloatingToolbar.IsChecked == true;
         _settings.CopyAutoSaves = ChkCopyAutoSave.IsChecked == true;
         _settings.AutoCopyToClipboard = ChkAutoCopy.IsChecked == true;
         _settings.ExcludeOwnUiFromCapture = ChkExcludeUi.IsChecked == true;
+        _settings.PreserveDpiMetadata = ChkPreserveDpi.IsChecked == true;
         _settings.LaunchAtStartup = ChkStartup.IsChecked == true;
         _settings.MinimizeToTrayOnClose = ChkMinimizeToTray.IsChecked == true;
         _settings.IncludeCursorInRecordings = ChkIncludeCursor.IsChecked == true;
@@ -449,10 +506,6 @@ public partial class MainHubWindow : Window
             _settings.CaptureDelaySeconds = delay;
         if (int.TryParse((CountdownBox.SelectedItem as ComboBoxItem)?.Content?.ToString(), out int countdown))
             _settings.RecordingCountdownSeconds = countdown;
-        if (int.TryParse((Mp4FpsBox.SelectedItem as ComboBoxItem)?.Content?.ToString(), out int mp4Fps))
-            _settings.Mp4Fps = mp4Fps;
-        if (int.TryParse((GifFpsBox.SelectedItem as ComboBoxItem)?.Content?.ToString(), out int gifFps))
-            _settings.GifFps = gifFps;
 
         foreach (var (key, box) in _hotkeyBoxes)
             _settings.Hotkeys[key] = box.Text.Trim();

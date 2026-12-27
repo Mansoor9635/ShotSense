@@ -44,7 +44,9 @@ public partial class RecordingHudWindow : Window
         _onCancelled = onCancelled;
         _countdownRemaining = Math.Clamp(settings.RecordingCountdownSeconds, 0, 5);
 
-        FormatBadge.Text = recorder.Format == RecordingFormat.Gif ? "GIF · lossy" : "MP4 · lossy";
+        FormatBadge.Text = recorder.Format == RecordingFormat.Gif
+            ? $"GIF · {recorder.QualityLabel}"
+            : $"MP4 · {recorder.QualityLabel}";
         _borderWindow = BuildRegionBorderWindow(region, settings);
 
         _recorder.StatusUpdated += status =>
@@ -187,7 +189,9 @@ public partial class RecordingHudWindow : Window
     {
         _recorder.TogglePause();
         PauseGlyph.Text = (string)FindResource(_recorder.IsPaused ? "Glyph.Play" : "Glyph.Pause");
-        FormatBadge.Text = _recorder.IsPaused ? "Paused" : (_recorder.Format == RecordingFormat.Gif ? "GIF · lossy" : "MP4 · lossy");
+        FormatBadge.Text = _recorder.IsPaused
+            ? "Paused"
+            : (_recorder.Format == RecordingFormat.Gif ? $"GIF · {_recorder.QualityLabel}" : $"MP4 · {_recorder.QualityLabel}");
     }
 
     private async void OnStopClick(object sender, RoutedEventArgs e)

@@ -31,13 +31,19 @@ public partial class ScrollCaptureHudWindow : Window
         InitializeComponent();
         _region = region;
         _settings = settings;
-        _stitcher = new ScrollStitcher(initialFrame);
+        var scrollProfile = settings.ActiveScrollProfile;
+        _stitcher = new ScrollStitcher(
+            initialFrame,
+            maxHeight: scrollProfile.MaxHeight,
+            maxMatchScore: scrollProfile.MaxMatchScore,
+            maxVerifyDiff: scrollProfile.MaxVerifyDiff,
+            denseCols: scrollProfile.DenseCols);
         _onFinished = onFinished;
         _borderWindow = BuildBorderWindow(region, settings);
 
         UpdatePreview(initialFrame);
 
-        _sampleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _sampleTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(scrollProfile.SampleIntervalMs) };
         _sampleTimer.Tick += async (_, _) => await CaptureAndStitchOffUiAsync();
 
         _autoScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(360) };
@@ -176,7 +182,7 @@ public partial class ScrollCaptureHudWindow : Window
     private void UpdatePreview(CaptureFrame thumb)
     {
         PreviewImage.Source = FrameBitmapBridge.ToBitmapSource(thumb);
-        SizeText.Text = $"Height: {_stitcher.Height} px  ·  {_stitcher.FrameCount} frames";
+        SizeText.Text = $"Height: {_stitcher.Height} px  ·  {_stitcher.FrameCount} frames  ·  {_settings.ActiveScrollProfile.ShortLabel}";
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e)

@@ -214,9 +214,10 @@ public partial class PinnedWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        string path = _nextOutputPath("png");
-        FrameBitmapBridge.SavePng(_bitmap, path);
-        ShowBadge("Saved PNG");
+        var profile = _settings.ActiveImageProfile;
+        string path = _nextOutputPath(profile.Extension);
+        FrameBitmapBridge.SaveBitmap(_bitmap, path, profile.JpegQuality);
+        ShowBadge($"Saved {profile.ShortLabel}");
     }
 
     private void OnToggleTopmost(object sender, RoutedEventArgs e)

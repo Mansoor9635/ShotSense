@@ -22,9 +22,18 @@ public static unsafe class MediaFoundationNative
     public static readonly Guid MF_MT_FRAME_SIZE = new("1652c33d-d6b2-4012-b834-72030849a37d");
     public static readonly Guid MF_MT_FRAME_RATE = new("c459a2e8-3d2c-4e44-b132-fee5156c7bb0");
     public static readonly Guid MF_MT_PIXEL_ASPECT_RATIO = new("c6376a1e-8d0a-4027-be45-6d9a0ad39bb6");
+    public static readonly Guid MF_MT_VIDEO_PROFILE = new("ad76a80b-2d5c-4e0b-b375-64e520137036");
+    public static readonly Guid MF_MT_MAX_KEYFRAME_SPACING = new("c16eb52b-73a1-476f-8d62-839d6a020652");
 
     // SinkWriter attributes
     public static readonly Guid MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS = new("a634a91c-822b-41b9-a494-4de4643612b0");
+
+    // ICodecAPI interface & H.264 encoder tuning GUIDs (Windows SDK codecapi.h)
+    public static readonly Guid IID_ICodecAPI = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+    public static readonly Guid CODECAPI_AVEncCommonRateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
+    public static readonly Guid CODECAPI_AVEncCommonQuality = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391");
+    public static readonly Guid CODECAPI_AVEncCommonQualityVsSpeed = new("98332df8-03cd-476b-89fa-3f9e442dec9f");
+    public static readonly Guid CODECAPI_AVEncH264CABACEnable = new("ee6cad62-d305-4248-a50e-e1b255f7caf8");
 
     // Media types & formats
     public static readonly Guid MFMediaType_Video = new("73646976-0000-0010-8000-00aa00389b71");
@@ -32,6 +41,19 @@ public static unsafe class MediaFoundationNative
     public static readonly Guid MFVideoFormat_RGB32 = new("00000016-0000-0010-8000-00aa00389b71");
 
     public const uint MFVideoInterlace_Progressive = 2;
+    public const uint eAVEncH264VProfile_High = 100;
+    public const uint eAVEncCommonRateControlMode_Quality = 3;
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    public struct ComVariant
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public uint ulVal;
+        [FieldOffset(8)] public short boolVal;
+
+        public static ComVariant FromUInt32(uint v) => new() { vt = 19 /* VT_UI4 */, ulVal = v };
+        public static ComVariant FromBool(bool v) => new() { vt = 11 /* VT_BOOL */, boolVal = v ? (short)-1 : (short)0 };
+    }
 
     [DllImport("ole32.dll")]
     public static extern int CoInitializeEx(nint pvReserved, int dwCoInit);
@@ -174,5 +196,28 @@ public static unsafe class MediaFoundationNative
     {
         var fn = (delegate* unmanaged[Stdcall]<nint, int>)GetVtbl(writer)[11];
         return fn(writer);
+    }
+
+    // 12: GetServiceForStream
+    public static int SinkWriter_GetServiceForStream(nint writer, uint dwStreamIndex, in Guid guidService, in Guid riid, out nint ppvObject)
+    {
+        Guid s = guidService;
+        Guid r = riid;
+        nint p = 0;
+        var fn = (delegate* unmanaged[Stdcall]<nint, uint, Guid*, Guid*, nint*, int>)GetVtbl(writer)[12];
+        int hr = fn(writer, dwStreamIndex, &s, &r, &p);
+        ppvObject = p;
+        return hr;
+    }
+
+    // ICodecAPI vtable slot 9: SetValue(const GUID* Api, VARIANT* Value)
+    public static int CodecApi_SetValue(nint codecApi, in Guid api, ref ComVariant value)
+    {
+        Guid a = api;
+        fixed (ComVariant* pv = &value)
+        {
+            var fn = (delegate* unmanaged[Stdcall]<nint, Guid*, ComVariant*, int>)GetVtbl(codecApi)[9];
+            return fn(codecApi, &a, pv);
+        }
     }
 }

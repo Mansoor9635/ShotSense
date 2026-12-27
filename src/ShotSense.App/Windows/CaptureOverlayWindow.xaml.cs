@@ -92,6 +92,12 @@ public partial class CaptureOverlayWindow : Window
             settings.DefaultAnnotationColor,
             System.Windows.Media.Color.FromRgb(76, 163, 255));
         InlineCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 36);
+        _activeRedactTool = settings.DefaultBlurMode.ToUpperInvariant() switch
+        {
+            "GAUSSIAN" or "BLUR" => AnnotationTool.Blur,
+            "PIXELATE" => AnnotationTool.Pixelate,
+            _ => AnnotationTool.Redact
+        };
         InlineCanvas.StateChanged += () => BtnUndo.IsEnabled = InlineCanvas.CanUndo;
 
         Loaded += OnLoaded;
@@ -733,6 +739,11 @@ public partial class CaptureOverlayWindow : Window
         var screenRect = DipToScreenRect(_selectionDip);
         // Every export path (Copy, Save, Pin, OCR) receives irreversibly flattened redactions!
         var flattened = InlineCanvas.ExportFlattened(addBackdropFrame: false);
+        if (_settings.PreserveDpiMetadata)
+        {
+            var mon = DisplayTopology.GetMonitorInfoForRect(screenRect);
+            flattened = FrameBitmapBridge.RetagDpi(flattened, mon.DpiScaleX * 96.0, mon.DpiScaleY * 96.0);
+        }
         Result = new CaptureOverlayResult(
             InlineCanvas.BaseFrame,
             flattened,
@@ -806,13 +817,7 @@ public partial class CaptureOverlayWindow : Window
         SelectionBorder.BorderThickness = new Thickness(isWindowHover ? 2 : 1.5);
 
         var pxRect = DipToScreenRect(rect);
-        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
-        {
-            "JPEG" => "JPEG lossy",
-            "TIFF" => "TIFF lossless",
-            _ => "PNG lossless"
-        };
-        DimText.Text = $"{pxRect.Width} × {pxRect.Height} px  ·  {fmt}";
+        DimText.Text = $"{pxRect.Width} × {pxRect.Height} px  ·  {_settings.ActiveImageProfile.ShortLabel}";
         DimPill.Visibility = Visibility.Visible;
         double dimY = rect.Top >= 28 ? rect.Top - 24 : rect.Bottom + 6;
         DimPill.Margin = new Thickness(Math.Clamp(rect.Left, 6, Math.Max(6, Width - 200)), Math.Clamp(dimY, 6, Math.Max(6, Height - 28)), 0, 0);

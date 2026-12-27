@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Media;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
@@ -18,8 +19,8 @@ public sealed record OcrExtractionResult(
 
 /// <summary>
 /// Offline on-device OCR powered by Windows.Media.Ocr.
-/// Accepts ShotSense BGRA32 CaptureFrames directly via SoftwareBitmap and automatically upscales
-/// small captures for crisp small-font recognition while mapping bounding boxes back to original coordinates.
+/// Accepts ShotSense BGRA32 CaptureFrames directly via SoftwareBitmap and supports configurable
+/// Catmull-Rom bicubic upscaling (Max 3.5x / High 2x / Native 1x) while mapping boxes back to original coords.
 /// </summary>
 public static class OcrService
 {
@@ -30,7 +31,10 @@ public static class OcrService
             .ToList();
     }
 
-    public static async Task<OcrExtractionResult> RecognizeAsync(CaptureFrame frame, string? languageTag = null)
+    public static async Task<OcrExtractionResult> RecognizeAsync(
+        CaptureFrame frame,
+        string? languageTag = null,
+        OcrQualityMode qualityMode = OcrQualityMode.Max)
     {
         ArgumentNullException.ThrowIfNull(frame);
 
@@ -53,21 +57,26 @@ public static class OcrService
         if (engine is null)
             throw new InvalidOperationException("No Windows OCR language pack is installed on this PC.");
 
-        // Upscale smaller screenshots (e.g., short text snips or small UI fonts) for significantly better OCR accuracy
         double scale = 1.0;
         CaptureFrame working = frame;
         int minDim = Math.Min(frame.Width, frame.Height);
-        if (minDim < 180)
+        int maxDim = (int)OcrEngine.MaxImageDimension;
+
+        if (frame.Width > maxDim || frame.Height > maxDim)
         {
-            scale = Math.Min(3.0, Math.Max(2.0, 240.0 / Math.Max(1, minDim)));
-            int maxDim = (int)OcrEngine.MaxImageDimension;
+            scale = Math.Min((double)maxDim / frame.Width, (double)maxDim / frame.Height);
+        }
+        else if (qualityMode == OcrQualityMode.Max && minDim < 420)
+        {
+            scale = Math.Min(3.5, Math.Max(2.0, 420.0 / Math.Max(1, minDim)));
             if (frame.Width * scale > maxDim || frame.Height * scale > maxDim)
                 scale = Math.Min((double)maxDim / frame.Width, (double)maxDim / frame.Height);
         }
-        else if (frame.Width > OcrEngine.MaxImageDimension || frame.Height > OcrEngine.MaxImageDimension)
+        else if (qualityMode == OcrQualityMode.High && minDim < 200)
         {
-            int maxDim = (int)OcrEngine.MaxImageDimension;
-            scale = Math.Min((double)maxDim / frame.Width, (double)maxDim / frame.Height);
+            scale = Math.Min(2.0, Math.Max(1.5, 240.0 / Math.Max(1, minDim)));
+            if (frame.Width * scale > maxDim || frame.Height * scale > maxDim)
+                scale = Math.Min((double)maxDim / frame.Width, (double)maxDim / frame.Height);
         }
 
         if (Math.Abs(scale - 1.0) > 0.05)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ShotSense.Core.Media;
 
 namespace ShotSense.Core.Settings;
 
@@ -12,7 +13,14 @@ public sealed class AppSettings
     public bool AutoCopyToClipboard { get; set; } = true;
     public bool CopyAutoSaves { get; set; } = true;
     public bool ShowFloatingToolbar { get; set; } = true;
-    public string DefaultImageFormat { get; set; } = "Png"; // Png (lossless) | Tiff (uncompressed lossless) | Jpeg (lossy q=100)
+    public string DefaultImageFormat { get; set; } = "Png"; // Png | Tiff | Bmp (lossless) | Jpeg (lossy)
+    public string ImageQualityPreset { get; set; } = QualityProfiles.DefaultImageId;
+    public int JpegQuality { get; set; } = 100;
+    public bool PreserveDpiMetadata { get; set; } = false;
+    public string CaptureSourcePreset { get; set; } = QualityProfiles.DefaultCaptureId;
+    public string ScrollQualityPreset { get; set; } = QualityProfiles.DefaultScrollId;
+    public string OcrQualityPreset { get; set; } = QualityProfiles.DefaultOcrId;
+    public string ThumbnailQualityPreset { get; set; } = QualityProfiles.DefaultThumbnailId;
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool LaunchAtStartup { get; set; } = false;
     public bool ExcludeOwnUiFromCapture { get; set; } = true;
@@ -27,14 +35,16 @@ public sealed class AppSettings
     public string GlassMode { get; set; } = "Auto";   // Auto | Glass | Solid
     public string MotionMode { get; set; } = "Auto";  // Auto | Reduced
 
-    // Recording (lossy MP4 H.264 & lossy GIF 8-bit palette)
+    // Recording (default MAX possible quality; MP4 H.264 & 8-bit GIF89a are honestly labelled lossy)
     public bool IncludeCursorInRecordings { get; set; } = true;
     public bool EnableGifDithering { get; set; } = false;
     public int RecordingCountdownSeconds { get; set; } = 3;
-    public int Mp4Fps { get; set; } = 30;
-    public int Mp4BitrateKbps { get; set; } = 6500;
-    public int GifFps { get; set; } = 12;
-    public int GifMaxWidth { get; set; } = 1080;
+    public string Mp4QualityPreset { get; set; } = QualityProfiles.DefaultMp4Id;
+    public string GifQualityPreset { get; set; } = QualityProfiles.DefaultGifId;
+    public int Mp4Fps { get; set; } = 60;
+    public int Mp4BitrateKbps { get; set; } = 50000;
+    public int GifFps { get; set; } = 20;
+    public int GifMaxWidth { get; set; } = 0; // 0 = native full resolution
 
     // Redaction, Annotation & OCR defaults
     public string DefaultBlurMode { get; set; } = "Blackout"; // Blackout (recommended) | Gaussian | Pixelate
@@ -113,6 +123,7 @@ public sealed class AppSettings
                     }
                     if (string.IsNullOrWhiteSpace(loaded.UpdateRepo))
                         loaded.UpdateRepo = "Mansoor9635/ShotSense";
+                    loaded.NormalizeQualitySettings();
                     return loaded;
                 }
             }
@@ -124,6 +135,79 @@ public sealed class AppSettings
         return new AppSettings();
     }
 
+    /// <summary>
+    /// Ensures legacy or manually edited settings stay consistent with the central QualityProfiles catalog.
+    /// </summary>
+    public void NormalizeQualitySettings()
+    {
+        if (string.IsNullOrWhiteSpace(ImageQualityPreset))
+        {
+            ImageQualityPreset = DefaultImageFormat.ToUpperInvariant() switch
+            {
+                "TIFF" => "TiffUncompressed",
+                "BMP" => "BmpUncompressed",
+                "JPEG" => JpegQuality >= 98 ? "Jpeg100" : JpegQuality >= 90 ? "Jpeg95" : JpegQuality >= 80 ? "Jpeg85" : "Jpeg75",
+                _ => QualityProfiles.DefaultImageId
+            };
+        }
+        var img = QualityProfiles.GetImage(ImageQualityPreset);
+        ImageQualityPreset = img.Id;
+        DefaultImageFormat = img.Format;
+        JpegQuality = img.JpegQuality;
+
+        CaptureSourcePreset = QualityProfiles.GetCapture(CaptureSourcePreset).Id;
+
+        var mp4 = QualityProfiles.GetMp4(Mp4QualityPreset);
+        Mp4QualityPreset = mp4.Id;
+        if (Mp4Fps is < 10 or > 60) Mp4Fps = mp4.Fps;
+        if (Mp4BitrateKbps < 500) Mp4BitrateKbps = mp4.BitrateKbps;
+
+        var gif = QualityProfiles.GetGif(GifQualityPreset);
+        GifQualityPreset = gif.Id;
+        if (GifFps is < 4 or > 30) GifFps = gif.Fps;
+        if (GifMaxWidth < 0) GifMaxWidth = gif.MaxWidth;
+
+        ScrollQualityPreset = QualityProfiles.GetScroll(ScrollQualityPreset).Id;
+        OcrQualityPreset = QualityProfiles.GetOcr(OcrQualityPreset).Id;
+        ThumbnailQualityPreset = QualityProfiles.GetThumbnail(ThumbnailQualityPreset).Id;
+        DefaultBlurMode = QualityProfiles.GetRedaction(DefaultBlurMode).Mode;
+    }
+
+    public void SetAllQualityToMax()
+    {
+        ImageQualityPreset = QualityProfiles.DefaultImageId;
+        var img = QualityProfiles.GetImage(ImageQualityPreset);
+        DefaultImageFormat = img.Format;
+        JpegQuality = img.JpegQuality;
+
+        CaptureSourcePreset = QualityProfiles.DefaultCaptureId;
+
+        var mp4 = QualityProfiles.GetMp4(QualityProfiles.DefaultMp4Id);
+        Mp4QualityPreset = mp4.Id;
+        Mp4Fps = mp4.Fps;
+        Mp4BitrateKbps = mp4.BitrateKbps;
+
+        var gif = QualityProfiles.GetGif(QualityProfiles.DefaultGifId);
+        GifQualityPreset = gif.Id;
+        GifFps = gif.Fps;
+        GifMaxWidth = gif.MaxWidth;
+
+        ScrollQualityPreset = QualityProfiles.DefaultScrollId;
+        OcrQualityPreset = QualityProfiles.DefaultOcrId;
+        ThumbnailQualityPreset = QualityProfiles.DefaultThumbnailId;
+        DefaultBlurMode = QualityProfiles.DefaultRedactionId;
+        DefaultBlurRadius = 16;
+    }
+
+    public ImageQualityProfile ActiveImageProfile => QualityProfiles.GetImage(ImageQualityPreset);
+    public CaptureQualityProfile ActiveCaptureProfile => QualityProfiles.GetCapture(CaptureSourcePreset);
+    public Mp4QualityProfile ActiveMp4Profile => QualityProfiles.GetMp4(Mp4QualityPreset);
+    public GifQualityProfile ActiveGifProfile => QualityProfiles.GetGif(GifQualityPreset);
+    public ScrollQualityProfile ActiveScrollProfile => QualityProfiles.GetScroll(ScrollQualityPreset);
+    public OcrQualityProfile ActiveOcrProfile => QualityProfiles.GetOcr(OcrQualityPreset);
+    public RedactionQualityProfile ActiveRedactionProfile => QualityProfiles.GetRedaction(DefaultBlurMode);
+    public ThumbnailQualityProfile ActiveThumbnailProfile => QualityProfiles.GetThumbnail(ThumbnailQualityPreset);
+
     public void Save(string? customPath = null)
     {
         string path = customPath ?? DefaultPath;
@@ -134,12 +218,7 @@ public sealed class AppSettings
     public string GetHotkey(string action) =>
         Hotkeys.TryGetValue(action, out var v) ? v : string.Empty;
 
-    public string DefaultImageExtension => DefaultImageFormat.ToUpperInvariant() switch
-    {
-        "JPEG" => "jpg",
-        "TIFF" => "tif",
-        _ => "png"
-    };
+    public string DefaultImageExtension => ActiveImageProfile.Extension;
 
     public string NextOutputPath(string prefix, string extension)
     {

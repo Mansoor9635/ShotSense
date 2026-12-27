@@ -28,7 +28,16 @@ public sealed unsafe class Mp4Recorder : IDisposable
     public int Fps => _fps;
     public long FramesWritten => _frameIndex;
 
-    public Mp4Recorder(string outputPath, int width, int height, int fps = 30, int bitrateKbps = 6000)
+    public Mp4Recorder(
+        string outputPath,
+        int width,
+        int height,
+        int fps = 60,
+        int bitrateKbps = 50000,
+        int codecQuality = 100,
+        bool useHighProfile = true,
+        bool useQualityRateControl = true,
+        int keyframeIntervalFrames = 60)
     {
         // H.264 requires even width and height dimensions
         _width = Math.Max(2, width & ~1);
@@ -50,6 +59,7 @@ public sealed unsafe class Mp4Recorder : IDisposable
         nint attrs = 0;
         nint outType = 0;
         nint inType = 0;
+        nint codecApi = 0;
         try
         {
             hr = MediaFoundationNative.MFCreateAttributes(out attrs, 1);
@@ -60,7 +70,7 @@ public sealed unsafe class Mp4Recorder : IDisposable
             if (hr < 0)
                 throw new InvalidOperationException($"MFCreateSinkWriterFromURL failed (0x{hr:X8}).");
 
-            // Output stream: H.264
+            // Output stream: H.264 (High Profile + high bitrate ceiling)
             hr = MediaFoundationNative.MFCreateMediaType(out outType);
             CheckHr(hr, "MFCreateMediaType (output)");
             CheckHr(MediaFoundationNative.Attributes_SetGUID(outType, MediaFoundationNative.MF_MT_MAJOR_TYPE, MediaFoundationNative.MFMediaType_Video), "Set out major type");
@@ -70,6 +80,10 @@ public sealed unsafe class Mp4Recorder : IDisposable
             CheckHr(MediaFoundationNative.Attributes_SetUINT64(outType, MediaFoundationNative.MF_MT_FRAME_SIZE, MediaFoundationNative.Pack2UInt32AsUInt64((uint)_width, (uint)_height)), "Set out frame size");
             CheckHr(MediaFoundationNative.Attributes_SetUINT64(outType, MediaFoundationNative.MF_MT_FRAME_RATE, MediaFoundationNative.Pack2UInt32AsUInt64((uint)_fps, 1)), "Set out fps");
             CheckHr(MediaFoundationNative.Attributes_SetUINT64(outType, MediaFoundationNative.MF_MT_PIXEL_ASPECT_RATIO, MediaFoundationNative.Pack2UInt32AsUInt64(1, 1)), "Set out PAR");
+            if (useHighProfile)
+                MediaFoundationNative.Attributes_SetUINT32(outType, MediaFoundationNative.MF_MT_VIDEO_PROFILE, MediaFoundationNative.eAVEncH264VProfile_High);
+            if (keyframeIntervalFrames > 0)
+                MediaFoundationNative.Attributes_SetUINT32(outType, MediaFoundationNative.MF_MT_MAX_KEYFRAME_SPACING, (uint)keyframeIntervalFrames);
 
             CheckHr(MediaFoundationNative.SinkWriter_AddStream(_sinkWriter, outType, out _streamIndex), "AddStream");
 
@@ -84,6 +98,26 @@ public sealed unsafe class Mp4Recorder : IDisposable
             CheckHr(MediaFoundationNative.Attributes_SetUINT64(inType, MediaFoundationNative.MF_MT_PIXEL_ASPECT_RATIO, MediaFoundationNative.Pack2UInt32AsUInt64(1, 1)), "Set in PAR");
 
             CheckHr(MediaFoundationNative.SinkWriter_SetInputMediaType(_sinkWriter, _streamIndex, inType, 0), "SetInputMediaType");
+
+            // Best-effort ICodecAPI tuning on the H.264 MFT (ignored gracefully if hardware driver doesn't expose an option)
+            if (MediaFoundationNative.SinkWriter_GetServiceForStream(_sinkWriter, _streamIndex, Guid.Empty, MediaFoundationNative.IID_ICodecAPI, out codecApi) >= 0 && codecApi != 0)
+            {
+                if (useQualityRateControl)
+                {
+                    var rc = MediaFoundationNative.ComVariant.FromUInt32(MediaFoundationNative.eAVEncCommonRateControlMode_Quality);
+                    MediaFoundationNative.CodecApi_SetValue(codecApi, MediaFoundationNative.CODECAPI_AVEncCommonRateControlMode, ref rc);
+                }
+
+                var qVal = MediaFoundationNative.ComVariant.FromUInt32((uint)Math.Clamp(codecQuality, 1, 100));
+                MediaFoundationNative.CodecApi_SetValue(codecApi, MediaFoundationNative.CODECAPI_AVEncCommonQuality, ref qVal);
+
+                var qvs = MediaFoundationNative.ComVariant.FromUInt32(100);
+                MediaFoundationNative.CodecApi_SetValue(codecApi, MediaFoundationNative.CODECAPI_AVEncCommonQualityVsSpeed, ref qvs);
+
+                var cabac = MediaFoundationNative.ComVariant.FromBool(true);
+                MediaFoundationNative.CodecApi_SetValue(codecApi, MediaFoundationNative.CODECAPI_AVEncH264CABACEnable, ref cabac);
+            }
+
             CheckHr(MediaFoundationNative.SinkWriter_BeginWriting(_sinkWriter), "BeginWriting");
         }
         catch
@@ -93,6 +127,7 @@ public sealed unsafe class Mp4Recorder : IDisposable
         }
         finally
         {
+            DxgiNative.SafeRelease(ref codecApi);
             DxgiNative.SafeRelease(ref inType);
             DxgiNative.SafeRelease(ref outType);
             DxgiNative.SafeRelease(ref attrs);

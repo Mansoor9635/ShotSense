@@ -19,7 +19,7 @@
             <MenuItem Header="Copy Image" InputGestureText="Lossless PNG" Click="OnCopyClick" />
             <MenuItem Header="Extract Text (OCR)" Click="OnOcrClick" />
             <MenuItem Header="Open in Studio Editor" Click="OnEditClick" />
-            <MenuItem Header="Save PNG..." Click="OnSaveClick" />
+            <MenuItem Header="Save Image..." Click="OnSaveClick" />
             <Separator />
             <MenuItem Header="Always on Top" IsCheckable="True" IsChecked="True" Click="OnToggleTopmost" />
             <MenuItem Header="Enable Click-Through" InputGestureText="Ctrl+Alt+Shift+P to unlock" Click="OnEnableClickThrough" />
@@ -55,7 +55,7 @@
                         </Button>
                         <Slider x:Name="OpacitySlider" Width="62" Minimum="0.22" Maximum="1.0" Value="1.0"
                                 Margin="6,0" ToolTip="Opacity (or Ctrl+Wheel)" ValueChanged="OnOpacitySliderChanged" />
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Save PNG" Click="OnSaveClick">
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Save image" Click="OnSaveClick">
                             <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
                         <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Close Pin" Click="OnCloseClick">

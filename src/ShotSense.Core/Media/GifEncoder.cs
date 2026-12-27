@@ -18,13 +18,19 @@ public static class GifEncoder
         IReadOnlyList<GifFrame> frames,
         bool loopForever = true,
         bool enableDithering = false,
-        int maxColors = 255)
+        int maxColors = 255,
+        int octreeDepth = 8,
+        int pixelTolerance = 0,
+        bool fullSample = true)
     {
         ArgumentNullException.ThrowIfNull(output);
         if (frames is null || frames.Count == 0)
             throw new ArgumentException("At least one frame is required to encode a GIF.", nameof(frames));
 
         maxColors = Math.Clamp(maxColors, 16, 255); // reserve slot 255 for transparent unchanged delta pixels
+        octreeDepth = Math.Clamp(octreeDepth, 4, 8);
+        pixelTolerance = Math.Clamp(pixelTolerance, 0, 16);
+        bool exactMode = octreeDepth >= 8 && pixelTolerance == 0;
         int canvasW = frames[0].Frame.Width;
         int canvasH = frames[0].Frame.Height;
 
@@ -66,7 +72,7 @@ public static class GifEncoder
 
             if (previous is not null)
             {
-                if (!ComputeDirtyRect(previous, current, out left, out top, out rectW, out rectH))
+                if (!ComputeDirtyRect(previous, current, pixelTolerance, out left, out top, out rectW, out rectH))
                 {
                     // Identical frame: emit a tiny 1x1 fully transparent pixel patch with delay
                     left = 0; top = 0; rectW = 1; rectH = 1;
@@ -78,9 +84,9 @@ public static class GifEncoder
                 }
             }
 
-            // Build adaptive palette from the changed region
-            var quantizer = new OctreeQuantizer();
-            int sampleStep = Math.Max(1, (int)Math.Sqrt((rectW * rectH) / 60000.0));
+            // Build adaptive palette from the changed region (full sampling preserves every rare accent/text pixel!)
+            var quantizer = new OctreeQuantizer(octreeDepth, maxLeafCap: exactMode ? 8192 : 4096);
+            int sampleStep = fullSample ? 1 : Math.Max(1, (int)Math.Sqrt((rectW * rectH) / 60000.0));
             for (int y = top; y < top + rectH; y += sampleStep)
             {
                 int row = y * current.Stride;
@@ -104,13 +110,13 @@ public static class GifEncoder
 
             // Build quantized pixel index buffer for dirty rect
             byte[] indices = new byte[rectW * rectH];
-            if (rectW == 1 && rectH == 1 && previous is not null && PixelsClose(previous, current, 0, 0))
+            if (rectW == 1 && rectH == 1 && previous is not null && PixelsClose(previous, current, 0, 0, pixelTolerance))
             {
                 indices[0] = transparentIndex;
             }
             else
             {
-                MapPixelsToPalette(current, previous, left, top, rectW, rectH, fullTable, palette.Length, useTransparency, transparentIndex, enableDithering, indices);
+                MapPixelsToPalette(current, previous, left, top, rectW, rectH, fullTable, palette.Length, useTransparency, transparentIndex, enableDithering, pixelTolerance, exactMode, indices);
             }
 
             // 4. Graphic Control Extension
@@ -158,15 +164,18 @@ public static class GifEncoder
         IReadOnlyList<GifFrame> frames,
         bool loopForever = true,
         bool enableDithering = false,
-        int maxColors = 255)
+        int maxColors = 255,
+        int octreeDepth = 8,
+        int pixelTolerance = 0,
+        bool fullSample = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
-        Encode(fs, frames, loopForever, enableDithering, maxColors);
+        Encode(fs, frames, loopForever, enableDithering, maxColors, octreeDepth, pixelTolerance, fullSample);
     }
 
     private static unsafe bool ComputeDirtyRect(
-        CaptureFrame prev, CaptureFrame curr,
+        CaptureFrame prev, CaptureFrame curr, int pixelTolerance,
         out int left, out int top, out int width, out int height)
     {
         int w = curr.Width;
@@ -200,9 +209,9 @@ public static class GifEncoder
                 for (int x = 0; x < w; x++)
                 {
                     int i = x * 4;
-                    if (Math.Abs(pr[i] - cr[i]) > 3 ||
-                        Math.Abs(pr[i + 1] - cr[i + 1]) > 3 ||
-                        Math.Abs(pr[i + 2] - cr[i + 2]) > 3)
+                    if (Math.Abs(pr[i] - cr[i]) > pixelTolerance ||
+                        Math.Abs(pr[i + 1] - cr[i + 1]) > pixelTolerance ||
+                        Math.Abs(pr[i + 2] - cr[i + 2]) > pixelTolerance)
                     {
                         if (x < minX) minX = x;
                         if (x > maxX) maxX = x;
@@ -226,12 +235,12 @@ public static class GifEncoder
         return true;
     }
 
-    private static bool PixelsClose(CaptureFrame a, CaptureFrame b, int x, int y)
+    private static bool PixelsClose(CaptureFrame a, CaptureFrame b, int x, int y, int pixelTolerance)
     {
         int i = y * a.Stride + x * 4;
-        return Math.Abs(a.Pixels[i] - b.Pixels[i]) <= 3 &&
-               Math.Abs(a.Pixels[i + 1] - b.Pixels[i + 1]) <= 3 &&
-               Math.Abs(a.Pixels[i + 2] - b.Pixels[i + 2]) <= 3;
+        return Math.Abs(a.Pixels[i] - b.Pixels[i]) <= pixelTolerance &&
+               Math.Abs(a.Pixels[i + 1] - b.Pixels[i + 1]) <= pixelTolerance &&
+               Math.Abs(a.Pixels[i + 2] - b.Pixels[i + 2]) <= pixelTolerance;
     }
 
     private static void MapPixelsToPalette(
@@ -240,15 +249,19 @@ public static class GifEncoder
         (byte R, byte G, byte B)[] table, int usableColors,
         bool useTransparency, byte transparentIndex,
         bool enableDithering,
+        int pixelTolerance,
+        bool exactMode,
         byte[] outIndices)
     {
         float[]? errR = enableDithering ? new float[rectW * rectH] : null;
         float[]? errG = enableDithering ? new float[rectW * rectH] : null;
         float[]? errB = enableDithering ? new float[rectW * rectH] : null;
 
-        // Simple 3D color lookup cache (5 bits per channel => 32x32x32 = 32KB) for blazing fast mapping
-        short[] lut = new short[32 * 32 * 32];
-        Array.Fill(lut, (short)-1);
+        // Exact 24-bit RGB cache when exactMode is active so colors within +/-7 levels NEVER collide!
+        Dictionary<int, byte>? exactCache = exactMode ? new Dictionary<int, byte>(Math.Min(4096, usableColors * 4 + 16)) : null;
+        // Fast 5-bit-per-channel LUT (32KB) for Balanced/Compact presets
+        short[]? lut = exactMode ? null : new short[32 * 32 * 32];
+        if (lut is not null) Array.Fill(lut, (short)-1);
 
         for (int ry = 0; ry < rectH; ry++)
         {
@@ -261,7 +274,7 @@ public static class GifEncoder
                 int sx = left + rx;
                 int oi = outRow + rx;
 
-                if (useTransparency && prev is not null && PixelsClose(prev, curr, sx, sy))
+                if (useTransparency && prev is not null && PixelsClose(prev, curr, sx, sy, pixelTolerance))
                 {
                     outIndices[oi] = transparentIndex;
                     continue;
@@ -279,32 +292,30 @@ public static class GifEncoder
                     b = Math.Clamp((int)MathF.Round(b + errB![oi]), 0, 255);
                 }
 
-                int key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-                short cached = lut[key];
                 byte bestIdx;
-                if (cached >= 0)
+                if (exactCache is not null)
                 {
-                    bestIdx = (byte)cached;
+                    int rgb24 = (r << 16) | (g << 8) | b;
+                    if (!exactCache.TryGetValue(rgb24, out bestIdx))
+                    {
+                        bestIdx = FindNearestPaletteIndex(r, g, b, table, usableColors);
+                        if (exactCache.Count < 131072)
+                            exactCache[rgb24] = bestIdx;
+                    }
                 }
                 else
                 {
-                    int bestDist = int.MaxValue;
-                    int idx = 0;
-                    for (int c = 0; c < usableColors; c++)
+                    int key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+                    short cached = lut![key];
+                    if (cached >= 0)
                     {
-                        int dr = r - table[c].R;
-                        int dg = g - table[c].G;
-                        int db = b - table[c].B;
-                        int dist = dr * dr * 3 + dg * dg * 4 + db * db * 2;
-                        if (dist < bestDist)
-                        {
-                            bestDist = dist;
-                            idx = c;
-                            if (dist == 0) break;
-                        }
+                        bestIdx = (byte)cached;
                     }
-                    bestIdx = (byte)idx;
-                    lut[key] = bestIdx;
+                    else
+                    {
+                        bestIdx = FindNearestPaletteIndex(r, g, b, table, usableColors);
+                        lut[key] = bestIdx;
+                    }
                 }
 
                 outIndices[oi] = bestIdx;
@@ -461,7 +472,27 @@ public static class GifEncoder
         }
     }
 
-    private sealed class OctreeQuantizer
+    private static byte FindNearestPaletteIndex(int r, int g, int b, (byte R, byte G, byte B)[] table, int usableColors)
+    {
+        int bestDist = int.MaxValue;
+        int idx = 0;
+        for (int c = 0; c < usableColors; c++)
+        {
+            int dr = r - table[c].R;
+            int dg = g - table[c].G;
+            int db = b - table[c].B;
+            int dist = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                idx = c;
+                if (dist == 0) break;
+            }
+        }
+        return (byte)idx;
+    }
+
+    private sealed class OctreeQuantizer(int maxDepth = 8, int maxLeafCap = 8192)
     {
         private sealed class Node
         {
@@ -475,13 +506,16 @@ public static class GifEncoder
         }
 
         private readonly Node _root = new();
-        private readonly Node?[] _reducible = new Node?[8];
+        private readonly Node?[] _reducible = new Node?[9];
         private int _leafCount;
-        private const int MaxDepth = 6; // fast and accurate for UI & video frames
+        private readonly int _maxDepth = Math.Clamp(maxDepth, 4, 8);
+        private readonly int _maxLeafCap = Math.Max(256, maxLeafCap);
 
         public void AddColor(byte r, byte g, byte b)
         {
             Insert(_root, r, g, b, 0);
+            if (_leafCount > _maxLeafCap)
+                ReduceOne();
         }
 
         public (byte R, byte G, byte B)[] BuildPalette(int maxColors)
@@ -513,7 +547,7 @@ public static class GifEncoder
             if (child is null)
             {
                 child = new Node();
-                if (level == MaxDepth - 1)
+                if (level == _maxDepth - 1)
                 {
                     child.IsLeaf = true;
                     _leafCount++;
@@ -531,7 +565,7 @@ public static class GifEncoder
 
         private void ReduceOne()
         {
-            int level = MaxDepth - 2;
+            int level = _maxDepth - 2;
             while (level >= 0 && _reducible[level] is null)
                 level--;
 

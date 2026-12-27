@@ -50,6 +50,12 @@ public partial class AnnotationEditorWindow : Window
         EditorCanvas.AttachInlineTextHost(CanvasHost);
         EditorCanvas.StrokeColor = FrameBitmapBridge.ParseHexColor(settings.DefaultAnnotationColor, System.Windows.Media.Color.FromRgb(76, 163, 255));
         EditorCanvas.EffectIntensity = Math.Clamp(settings.DefaultBlurRadius, 8, 42);
+        _activeRedactTool = settings.DefaultBlurMode.ToUpperInvariant() switch
+        {
+            "GAUSSIAN" or "BLUR" => AnnotationTool.Blur,
+            "PIXELATE" => AnnotationTool.Pixelate,
+            _ => AnnotationTool.Redact
+        };
         CanvasHost.Width = frame.Width;
         CanvasHost.Height = frame.Height;
         UpdateMetaLabel();
@@ -100,13 +106,7 @@ public partial class AnnotationEditorWindow : Window
     private void UpdateMetaLabel()
     {
         if (EditorCanvas.BaseFrame is not { } f) return;
-        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
-        {
-            "JPEG" => "JPEG (lossy q=100)",
-            "TIFF" => "TIFF (uncompressed lossless)",
-            _ => "PNG (lossless)"
-        };
-        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {fmt}";
+        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {_settings.ActiveImageProfile.ShortLabel}";
     }
 
     private void OnDockClick(object sender, RoutedEventArgs e)
@@ -205,7 +205,7 @@ public partial class AnnotationEditorWindow : Window
         {
             var flat = EditorCanvas.ExportFlattened(addBackdropFrame: false);
             var ocrFrame = FrameBitmapBridge.FromBitmapSource(flat);
-            _lastOcr = await OcrService.RecognizeAsync(ocrFrame, _settings.PreferredOcrLanguage);
+            _lastOcr = await OcrService.RecognizeAsync(ocrFrame, _settings.PreferredOcrLanguage, _settings.ActiveOcrProfile.Mode);
             EditorCanvas.SetOcrOverlay(_lastOcr, true);
 
             InspectorContent.Children.Clear();
@@ -448,18 +448,26 @@ public partial class AnnotationEditorWindow : Window
 
     private void OnSaveAsClick(object sender, RoutedEventArgs e)
     {
-        string ext = _settings.DefaultImageExtension;
-        string defaultPath = _nextOutputPath(ext);
+        var profile = _settings.ActiveImageProfile;
+        string defaultPath = _nextOutputPath(profile.Extension);
+        int filterIndex = profile.Format.ToUpperInvariant() switch
+        {
+            "TIFF" => 2,
+            "BMP" => 3,
+            "JPEG" => 4,
+            _ => 1
+        };
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             FileName = System.IO.Path.GetFileName(defaultPath),
             InitialDirectory = System.IO.Path.GetDirectoryName(defaultPath),
-            Filter = "PNG Image - Lossless (*.png)|*.png|TIFF Image - Uncompressed Lossless (*.tif)|*.tif|JPEG Image - Lossy q=100 (*.jpg)|*.jpg"
+            FilterIndex = filterIndex,
+            Filter = $"PNG Image - Lossless (*.png)|*.png|TIFF Image - Uncompressed Lossless (*.tif)|*.tif|BMP Image - Uncompressed Lossless (*.bmp)|*.bmp|JPEG Image - Lossy q={_settings.JpegQuality} (*.jpg)|*.jpg"
         };
         if (dlg.ShowDialog(this) != true) return;
 
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
-        FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName);
+        FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName, _settings.JpegQuality);
         _exportedOrSaved = true;
         _onSavedToFile?.Invoke(dlg.FileName);
         ShowToast($"Saved {System.IO.Path.GetFileName(dlg.FileName)}");

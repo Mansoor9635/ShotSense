@@ -228,7 +228,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.1";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.2";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -349,8 +349,9 @@ public sealed class AppController : IDisposable
             {
                 var virtualBounds = Win32Native.GetVirtualScreenBounds();
                 var windows = WindowEnumerator.EnumerateVisibleWindows(hubHwnd == 0 ? null : hubHwnd);
-                var frame = _backendProbe is not null
-                    ? _backendProbe.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height, includeCursor: false, timeoutMs: 80)
+                bool forceGdi = _settings.ActiveCaptureProfile.ForceGdi;
+                var frame = (!forceGdi && _backendProbe is not null)
+                    ? _backendProbe.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height, includeCursor: false, timeoutMs: _settings.ActiveCaptureProfile.StrictDxgi ? 120u : 80u)
                     : GdiScreenCapturer.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height);
                 return (frame, virtualBounds, windows);
             });
@@ -452,7 +453,13 @@ public sealed class AppController : IDisposable
         await PrepareDesktopSnapshotAsync((frame, _, _) =>
         {
             CaptureRecoveryStore.SaveAsync(frame, $"Full {frame.Width}x{frame.Height}");
-            HandleFullCapture(frame, FrameBitmapBridge.ToBitmapSource(frame));
+            var bmp = FrameBitmapBridge.ToBitmapSource(frame);
+            if (_settings.PreserveDpiMetadata)
+            {
+                var mon = DisplayTopology.GetMonitorInfoForPoint(0, 0);
+                bmp = FrameBitmapBridge.RetagDpi(bmp, mon.DpiScaleX * 96.0, mon.DpiScaleY * 96.0);
+            }
+            HandleFullCapture(frame, bmp);
         });
     }
 
@@ -507,7 +514,10 @@ public sealed class AppController : IDisposable
         string ext = format == RecordingFormat.Gif ? "gif" : "mp4";
         string prefix = format == RecordingFormat.Gif ? "Clip" : "Video";
         string outPath = _settings.NextOutputPath(prefix, ext);
-        int fps = format == RecordingFormat.Gif ? _settings.GifFps : _settings.Mp4Fps;
+        var mp4Profile = _settings.ActiveMp4Profile;
+        var gifProfile = _settings.ActiveGifProfile;
+        int fps = format == RecordingFormat.Gif ? gifProfile.Fps : mp4Profile.Fps;
+        string qLabel = format == RecordingFormat.Gif ? gifProfile.ShortLabel : mp4Profile.ShortLabel;
 
         var recorder = new ScreenRecorder(
             rect.Left, rect.Top, rect.Width, rect.Height,
@@ -516,7 +526,11 @@ public sealed class AppController : IDisposable
             fps,
             _settings.IncludeCursorInRecordings,
             _settings.EnableGifDithering,
-            _settings.GifMaxWidth);
+            gifProfile.MaxWidth,
+            mp4Profile,
+            gifProfile,
+            mp4Profile.BitrateKbps,
+            _settings.ActiveCaptureProfile.ForceGdi);
 
         var hud = new RecordingHudWindow(
             recorder,
@@ -526,7 +540,7 @@ public sealed class AppController : IDisposable
             {
                 AddRecentEntry(savedPath, ext.ToUpperInvariant(), null);
                 _toasts.Show(
-                    $"{ext.ToUpperInvariant()} recording saved",
+                    $"{ext.ToUpperInvariant()} ({qLabel}) saved",
                     Path.GetFileName(savedPath),
                     ToastKind.Success,
                     actionLabel: "Show",
@@ -536,7 +550,7 @@ public sealed class AppController : IDisposable
                         catch { }
                     },
                     durationMs: 4200);
-                _hub?.SetStatus($"Saved {ext.ToUpperInvariant()}: {Path.GetFileName(savedPath)}");
+                _hub?.SetStatus($"Saved {ext.ToUpperInvariant()} ({qLabel}): {Path.GetFileName(savedPath)}");
             },
             () =>
             {
@@ -551,15 +565,16 @@ public sealed class AppController : IDisposable
     {
         try
         {
-            _hub?.SetStatus("Running offline OCR...");
-            var result = await OcrService.RecognizeAsync(frame, _settings.PreferredOcrLanguage);
+            var ocrProfile = _settings.ActiveOcrProfile;
+            _hub?.SetStatus($"Running offline OCR ({ocrProfile.ShortLabel})...");
+            var result = await OcrService.RecognizeAsync(frame, _settings.PreferredOcrLanguage, ocrProfile.Mode);
             var win = new OcrResultWindow(frame, result, _settings, f => OpenStudioEditor(f, null));
             win.Show();
             int words = result.Lines.Sum(l => l.Words.Count);
-            _hub?.SetStatus($"OCR extracted {words} words.");
+            _hub?.SetStatus($"OCR ({ocrProfile.ShortLabel}) extracted {words} words.");
             _toasts.Show(
                 words > 0 ? "OCR complete" : "No text found",
-                words > 0 ? $"{words} word(s) extracted ({result.LanguageTag})." : "Try a tighter crop or another language.",
+                words > 0 ? $"{words} word(s) extracted ({result.LanguageTag} · {ocrProfile.ShortLabel})." : "Try a tighter crop or another language.",
                 words > 0 ? ToastKind.Success : ToastKind.Info);
         }
         catch (Exception ex)
@@ -617,23 +632,25 @@ public sealed class AppController : IDisposable
     /// </summary>
     private async Task SaveCaptureAsync(BitmapSource bitmap, string prefix, bool alsoCopied = false)
     {
-        string ext = _settings.DefaultImageExtension;
+        var profile = _settings.ActiveImageProfile;
+        string ext = profile.Extension;
         string path = _settings.NextOutputPath(prefix, ext);
-        var thumb = MakeThumbnail(bitmap);
+        var thumb = MakeThumbnail(bitmap, _settings.ActiveThumbnailProfile.DecodePixelWidth);
         string kind = ext.ToUpperInvariant() switch
         {
             "JPG" => "JPG",
             "TIF" => "TIF",
+            "BMP" => "BMP",
             _ => "PNG"
         };
 
-        await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path));
+        await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path, profile.JpegQuality));
         AddRecentEntry(path, kind, thumb);
         string name = Path.GetFileName(path);
-        _hub?.SetStatus($"Saved {name}");
+        _hub?.SetStatus($"Saved {name} ({profile.ShortLabel})");
         _toasts.Show(
             alsoCopied ? "Copied & saved" : "Screenshot saved",
-            $"{name} · {bitmap.PixelWidth}×{bitmap.PixelHeight} px",
+            $"{name} · {bitmap.PixelWidth}×{bitmap.PixelHeight} px · {profile.ShortLabel}",
             ToastKind.Success,
             actionLabel: "Show",
             onAction: () =>
@@ -649,17 +666,24 @@ public sealed class AppController : IDisposable
         try
         {
             if (!Directory.Exists(_settings.SaveFolder)) return;
+            int thumbWidth = _settings.ActiveThumbnailProfile.DecodePixelWidth;
             var files = new DirectoryInfo(_settings.SaveFolder)
                 .EnumerateFiles()
-                .Where(f => f.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".mp4" or ".gif")
+                .Where(f => f.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp" or ".mp4" or ".gif")
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .Take(12);
 
             foreach (var f in files)
             {
-                string kind = f.Extension.TrimStart('.').ToUpperInvariant();
-                BitmapSource? thumb = kind is "PNG" or "JPG" or "JPEG" ? MakeThumbnailFromPath(f.FullName) : null;
-                _recent.Add(new RecentCaptureEntry(f.FullName, kind == "JPEG" ? "JPG" : kind, f.LastWriteTime, thumb));
+                string rawExt = f.Extension.TrimStart('.').ToUpperInvariant();
+                string kind = rawExt switch
+                {
+                    "JPEG" => "JPG",
+                    "TIFF" => "TIF",
+                    _ => rawExt
+                };
+                BitmapSource? thumb = kind is "PNG" or "JPG" or "TIF" or "BMP" ? MakeThumbnailFromPath(f.FullName, thumbWidth) : null;
+                _recent.Add(new RecentCaptureEntry(f.FullName, kind, f.LastWriteTime, thumb));
             }
             _hub?.RefreshRecentStrip(_recent);
         }
@@ -679,7 +703,7 @@ public sealed class AppController : IDisposable
     {
         if (!File.Exists(path)) return;
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".png" or ".jpg" or ".jpeg")
+        if (ext is ".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp")
         {
             var bmp = LoadBitmapUnlocked(path);
             if (bmp is not null)
@@ -735,13 +759,13 @@ public sealed class AppController : IDisposable
         catch { return null; }
     }
 
-    private static BitmapSource? MakeThumbnailFromPath(string path)
+    private static BitmapSource? MakeThumbnailFromPath(string path, int decodeWidth = 360)
     {
         try
         {
             var bi = new BitmapImage();
             bi.BeginInit();
-            bi.DecodePixelWidth = 220;
+            bi.DecodePixelWidth = Math.Clamp(decodeWidth, 120, 640);
             bi.CacheOption = BitmapCacheOption.OnLoad;
             bi.UriSource = new Uri(path);
             bi.EndInit();
@@ -751,9 +775,9 @@ public sealed class AppController : IDisposable
         catch { return null; }
     }
 
-    private static BitmapSource MakeThumbnail(BitmapSource source)
+    private static BitmapSource MakeThumbnail(BitmapSource source, int targetWidth = 360)
     {
-        double scale = Math.Min(1.0, 220.0 / Math.Max(1, source.PixelWidth));
+        double scale = Math.Min(1.0, Math.Clamp(targetWidth, 120, 640) / (double)Math.Max(1, source.PixelWidth));
         if (scale >= 0.98) return source;
         var tb = new TransformedBitmap(source, new System.Windows.Media.ScaleTransform(scale, scale));
         tb.Freeze();

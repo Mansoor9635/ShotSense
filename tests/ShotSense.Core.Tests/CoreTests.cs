@@ -521,6 +521,217 @@ public class OcrAndSettingsTests
         }
     }
 
+    [Fact]
+    public void QualityProfiles_DefaultsAreMaxAndLabelsAreHonest()
+    {
+        var s = new AppSettings();
+        Assert.Equal("PngLossless", s.ImageQualityPreset);
+        Assert.True(s.ActiveImageProfile.IsLossless);
+        Assert.Equal("AutoMax", s.CaptureSourcePreset);
+        Assert.Equal("Max", s.Mp4QualityPreset);
+        Assert.Equal(60, s.Mp4Fps);
+        Assert.Equal(50000, s.Mp4BitrateKbps);
+        Assert.Equal("Max", s.GifQualityPreset);
+        Assert.Equal(20, s.GifFps);
+        Assert.Equal(0, s.GifMaxWidth); // native full width
+        Assert.Equal("LosslessMax", s.ScrollQualityPreset);
+        Assert.Equal(32767, s.ActiveScrollProfile.MaxHeight);
+        Assert.Equal("Max", s.OcrQualityPreset);
+        Assert.Equal("Blackout", s.DefaultBlurMode);
+        Assert.Equal("Max", s.ThumbnailQualityPreset);
+
+        // Ensure lossy formats are never falsely labeled lossless
+        Assert.Contains("lossy", QualityProfiles.GetMp4("Max").DisplayName, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("8-bit", QualityProfiles.GetGif("Max").DisplayName, StringComparison.OrdinalIgnoreCase);
+        Assert.False(QualityProfiles.GetImage("Jpeg100").IsLossless);
+        Assert.True(QualityProfiles.GetImage("PngLossless").IsLossless);
+        Assert.True(QualityProfiles.GetImage("TiffUncompressed").IsLossless);
+        Assert.True(QualityProfiles.GetImage("BmpUncompressed").IsLossless);
+    }
+
+    [Fact]
+    public void GifEncoder_ExactLosslessModePreservesSubtleColorsAndOneLevelDelta()
+    {
+        // Frame 1 has 8 distinct subtle shades differing by only 1-2 RGB levels (previously merged by depth-6 & tol-3!)
+        var f1 = new CaptureFrame(40, 20);
+        var f2 = new CaptureFrame(40, 20);
+        for (int y = 0; y < 20; y++)
+            for (int x = 0; x < 40; x++)
+            {
+                byte v = (byte)(100 + (x / 5)); // 100..107
+                f1.SetPixel(x, y, v, v, v, 255);
+                f2.SetPixel(x, y, v, v, v, 255);
+            }
+        // Single 1-level change on frame 2 at pixel (10, 10): SetPixel takes (B, G, R, A)
+        f2.SetPixel(10, 10, 103, 102, 102, 255);
+
+        using var ms = new MemoryStream();
+        GifEncoder.Encode(ms, [new(f1, 10), new(f2, 10)], loopForever: true, enableDithering: false, maxColors: 255, octreeDepth: 8, pixelTolerance: 0, fullSample: true);
+        byte[] data = ms.ToArray();
+        Assert.Equal("GIF89a", Encoding.ASCII.GetString(data, 0, 6));
+
+        // Walk GIF89a blocks properly (skip Header + LSD + Extensions)
+        static (int Left, int Top, int Width, int Height, HashSet<(byte R, byte G, byte B)> Colors, int NextOffset) ParseNextImage(byte[] buf, int pos)
+        {
+            while (pos < buf.Length)
+            {
+                byte tag = buf[pos++];
+                if (tag == 0x21) // Extension
+                {
+                    pos++; // label
+                    while (buf[pos] != 0) pos += buf[pos] + 1;
+                    pos++; // block terminator
+                }
+                else if (tag == 0x2C) // Image Descriptor
+                {
+                    int left = BitConverter.ToUInt16(buf, pos);
+                    int top = BitConverter.ToUInt16(buf, pos + 2);
+                    int width = BitConverter.ToUInt16(buf, pos + 4);
+                    int height = BitConverter.ToUInt16(buf, pos + 6);
+                    byte packed = buf[pos + 8];
+                    pos += 9;
+                    var colors = new HashSet<(byte, byte, byte)>();
+                    if ((packed & 0x80) != 0)
+                    {
+                        int tableSize = 1 << ((packed & 0x07) + 1);
+                        for (int i = 0; i < tableSize; i++)
+                            colors.Add((buf[pos + i * 3], buf[pos + i * 3 + 1], buf[pos + i * 3 + 2]));
+                        pos += tableSize * 3;
+                    }
+                    pos++; // LZW min code size
+                    while (buf[pos] != 0) pos += buf[pos] + 1;
+                    pos++; // block terminator
+                    return (left, top, width, height, colors, pos);
+                }
+                else break;
+            }
+            throw new InvalidOperationException("No GIF image descriptor found.");
+        }
+
+        // Start right after 6-byte header + 7-byte Logical Screen Descriptor
+        var frame1Img = ParseNextImage(data, 13);
+        Assert.Equal(40, frame1Img.Width);
+        Assert.Equal(20, frame1Img.Height);
+        for (byte v = 100; v <= 107; v++)
+            Assert.Contains((v, v, v), frame1Img.Colors);
+
+        // Verify frame 2 pinpointed the exact 1-level RGB delta at (10, 10) with exact color (R=102, G=102, B=103)!
+        var frame2Img = ParseNextImage(data, frame1Img.NextOffset);
+        Assert.Equal(10, frame2Img.Left);
+        Assert.Equal(10, frame2Img.Top);
+        Assert.Equal(1, frame2Img.Width);
+        Assert.Equal(1, frame2Img.Height);
+        Assert.Contains(((byte)102, (byte)102, (byte)103), frame2Img.Colors);
+    }
+
+    [Fact]
+    public void Mp4Recorder_MaxProfileHighProfileAndCodecApiSucceed()
+    {
+        string tempMp4 = Path.Combine(Path.GetTempPath(), $"shotsense_max_{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var max = QualityProfiles.GetMp4("Max");
+            using (var recorder = new Mp4Recorder(
+                tempMp4, 320, 240,
+                fps: max.Fps,
+                bitrateKbps: max.BitrateKbps,
+                codecQuality: max.CodecQuality,
+                useHighProfile: max.UseHighProfile,
+                useQualityRateControl: max.UseQualityRateControl,
+                keyframeIntervalFrames: max.KeyframeIntervalFrames))
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    var fr = new CaptureFrame(320, 240);
+                    for (int y = 0; y < 240; y++)
+                        for (int x = 0; x < 320; x++)
+                        {
+                            bool inside = x >= i * 20 && x < i * 20 + 60 && y >= 70 && y < 170;
+                            fr.SetPixel(x, y, inside ? (byte)255 : (byte)18, inside ? (byte)140 : (byte)20, inside ? (byte)40 : (byte)26);
+                        }
+                    recorder.WriteFrame(fr);
+                }
+                recorder.FinalizeRecording();
+            }
+
+            Assert.True(File.Exists(tempMp4));
+            var info = new FileInfo(tempMp4);
+            Assert.True(info.Length > 1024, $"Expected valid Max-profile MP4 > 1KB, got {info.Length}");
+        }
+        finally
+        {
+            if (File.Exists(tempMp4)) File.Delete(tempMp4);
+        }
+    }
+
+    [Fact]
+    public async Task OcrService_RespectsQualityModes()
+    {
+        var frame = RenderTextWithGdi("ShotSense 2026", 480, 120);
+        var maxRes = await OcrService.RecognizeAsync(frame, null, OcrQualityMode.Max);
+        var nativeRes = await OcrService.RecognizeAsync(frame, null, OcrQualityMode.Native);
+
+        Assert.True(maxRes.ScaleFactor > 1.5, $"Expected Max OCR mode to upscale small text image, got {maxRes.ScaleFactor}");
+        Assert.Equal(1.0, nativeRes.ScaleFactor, 2);
+        Assert.Contains("ShotSense", maxRes.FullText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ShotSense", nativeRes.FullText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AppSettings_QualityPresetsRoundTripAndResetToMax()
+    {
+        string tempJson = Path.Combine(Path.GetTempPath(), $"shotsense_q_{Guid.NewGuid():N}.json");
+        try
+        {
+            var s = new AppSettings
+            {
+                ImageQualityPreset = "TiffUncompressed",
+                CaptureSourcePreset = "GdiBitBlt",
+                Mp4QualityPreset = "Compact",
+                Mp4Fps = 24,
+                Mp4BitrateKbps = 4000,
+                GifQualityPreset = "Balanced",
+                GifFps = 12,
+                GifMaxWidth = 1080,
+                ScrollQualityPreset = "High",
+                OcrQualityPreset = "Native",
+                ThumbnailQualityPreset = "Balanced",
+                PreserveDpiMetadata = true,
+                DefaultBlurMode = "Pixelate"
+            };
+            s.NormalizeQualitySettings();
+            s.Save(tempJson);
+
+            var r = AppSettings.Load(tempJson);
+            Assert.Equal("TiffUncompressed", r.ImageQualityPreset);
+            Assert.Equal("tif", r.DefaultImageExtension);
+            Assert.Equal("GdiBitBlt", r.CaptureSourcePreset);
+            Assert.Equal("Compact", r.Mp4QualityPreset);
+            Assert.Equal("Balanced", r.GifQualityPreset);
+            Assert.Equal("High", r.ScrollQualityPreset);
+            Assert.Equal("Native", r.OcrQualityPreset);
+            Assert.Equal("Balanced", r.ThumbnailQualityPreset);
+            Assert.True(r.PreserveDpiMetadata);
+            Assert.Equal("Pixelate", r.DefaultBlurMode);
+
+            r.SetAllQualityToMax();
+            Assert.Equal("PngLossless", r.ImageQualityPreset);
+            Assert.Equal("AutoMax", r.CaptureSourcePreset);
+            Assert.Equal("Max", r.Mp4QualityPreset);
+            Assert.Equal(50000, r.Mp4BitrateKbps);
+            Assert.Equal("Max", r.GifQualityPreset);
+            Assert.Equal(0, r.GifMaxWidth);
+            Assert.Equal("LosslessMax", r.ScrollQualityPreset);
+            Assert.Equal("Max", r.OcrQualityPreset);
+            Assert.Equal("Max", r.ThumbnailQualityPreset);
+            Assert.Equal("Blackout", r.DefaultBlurMode);
+        }
+        finally
+        {
+            if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
+    }
+
     private static CaptureFrame RenderTextWithGdi(string text, int width, int height)
     {
         nint screenDc = Win32Native.GetDC(0);

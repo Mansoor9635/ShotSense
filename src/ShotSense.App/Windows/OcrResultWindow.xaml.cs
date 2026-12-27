@@ -45,7 +45,10 @@ public partial class OcrResultWindow : Window
 
         ResultTextBox.Text = result.FullText;
         int words = result.Lines.Sum(l => l.Words.Count);
-        MetaText.Text = empty ? $"0 words · {result.LanguageTag}" : $"{words} words · {result.FullText.Length} chars · {result.LanguageTag}";
+        string modeLabel = _settings.ActiveOcrProfile.ShortLabel;
+        MetaText.Text = empty
+            ? $"0 words · {result.LanguageTag} · {modeLabel}"
+            : $"{words} words · {result.FullText.Length} chars · {result.LanguageTag} · {modeLabel}";
         StatusText.Text = empty ? string.Empty : "Ready to copy";
     }
 
@@ -57,7 +60,7 @@ public partial class OcrResultWindow : Window
         StatusText.Text = $"Scanning ({tag})...";
         try
         {
-            var result = await OcrService.RecognizeAsync(_frame, tag);
+            var result = await OcrService.RecognizeAsync(_frame, tag, _settings.ActiveOcrProfile.Mode);
             ApplyResult(result);
         }
         catch (Exception ex)

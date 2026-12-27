@@ -30,6 +30,10 @@ public sealed class ScreenRecorder : IDisposable
     private readonly bool _includeCursor;
     private readonly bool _enableGifDithering;
     private readonly int _gifMaxWidth;
+    private readonly bool _forceGdi;
+    private readonly Mp4QualityProfile _mp4Profile;
+    private readonly GifQualityProfile _gifProfile;
+    private readonly int _mp4BitrateKbps;
     private readonly string _outputPath;
     private readonly RecordingFormat _format;
 
@@ -44,6 +48,7 @@ public sealed class ScreenRecorder : IDisposable
     public event Action<RecordingStatus>? StatusUpdated;
     public RecordingFormat Format => _format;
     public string OutputPath => _outputPath;
+    public string QualityLabel => _format == RecordingFormat.Gif ? _gifProfile.ShortLabel : _mp4Profile.ShortLabel;
     public bool IsRunning => _worker is { IsCompleted: false };
     public bool IsPaused => _paused;
     public Exception? LastError => _workerError;
@@ -52,10 +57,14 @@ public sealed class ScreenRecorder : IDisposable
         int x, int y, int width, int height,
         string outputPath,
         RecordingFormat format,
-        int targetFps = 30,
+        int targetFps = 60,
         bool includeCursor = true,
         bool enableGifDithering = false,
-        int gifMaxWidth = 1080)
+        int gifMaxWidth = 0,
+        Mp4QualityProfile? mp4Profile = null,
+        GifQualityProfile? gifProfile = null,
+        int? mp4BitrateKbpsOverride = null,
+        bool forceGdi = false)
     {
         _x = x;
         _y = y;
@@ -63,10 +72,15 @@ public sealed class ScreenRecorder : IDisposable
         _height = Math.Max(16, height);
         _outputPath = Path.GetFullPath(outputPath);
         _format = format;
-        _targetFps = format == RecordingFormat.Gif ? Math.Clamp(targetFps, 4, 24) : Math.Clamp(targetFps, 10, 60);
+        _mp4Profile = mp4Profile ?? QualityProfiles.GetMp4(QualityProfiles.DefaultMp4Id);
+        _gifProfile = gifProfile ?? QualityProfiles.GetGif(QualityProfiles.DefaultGifId);
+        _targetFps = format == RecordingFormat.Gif ? Math.Clamp(targetFps, 4, 30) : Math.Clamp(targetFps, 10, 60);
         _includeCursor = includeCursor;
         _enableGifDithering = enableGifDithering;
-        _gifMaxWidth = Math.Clamp(gifMaxWidth, 320, 1920);
+        // 0 means native full resolution (no downscale)
+        _gifMaxWidth = gifMaxWidth <= 0 ? 0 : Math.Clamp(gifMaxWidth, 320, 7680);
+        _mp4BitrateKbps = Math.Max(500, mp4BitrateKbpsOverride ?? _mp4Profile.BitrateKbps);
+        _forceGdi = forceGdi;
     }
 
     public void Start()
@@ -126,8 +140,8 @@ public sealed class ScreenRecorder : IDisposable
 
     private void RunCaptureLoop(CancellationToken ct)
     {
-        using var capturer = new DxgiScreenCapturer();
-        string backend = capturer.ActiveBackend;
+        using var capturer = _forceGdi ? null : new DxgiScreenCapturer();
+        string backend = capturer is null ? "Win32 GDI BitBlt" : capturer.ActiveBackend;
         double frameIntervalMs = 1000.0 / _targetFps;
         var loopWatch = Stopwatch.StartNew();
         var lastStatusWatch = Stopwatch.StartNew();
@@ -141,11 +155,20 @@ public sealed class ScreenRecorder : IDisposable
         {
             if (_format == RecordingFormat.Mp4)
             {
-                mp4 = new Mp4Recorder(_outputPath, _width, _height, _targetFps, bitrateKbps: 6500);
+                mp4 = new Mp4Recorder(
+                    _outputPath,
+                    _width,
+                    _height,
+                    _targetFps,
+                    bitrateKbps: _mp4BitrateKbps,
+                    codecQuality: _mp4Profile.CodecQuality,
+                    useHighProfile: _mp4Profile.UseHighProfile,
+                    useQualityRateControl: _mp4Profile.UseQualityRateControl,
+                    keyframeIntervalFrames: _mp4Profile.KeyframeIntervalFrames);
             }
             else
             {
-                gifFrames = new List<GifEncoder.GifFrame>(256);
+                gifFrames = new List<GifEncoder.GifFrame>(Math.Min(512, _gifProfile.MaxFrames));
             }
 
             double nextTargetMs = 0;
@@ -166,7 +189,9 @@ public sealed class ScreenRecorder : IDisposable
                     continue;
                 }
 
-                var frame = capturer.CaptureRegion(_x, _y, _width, _height, _includeCursor, timeoutMs: 25);
+                var frame = capturer is not null
+                    ? capturer.CaptureRegion(_x, _y, _width, _height, _includeCursor, timeoutMs: 25)
+                    : GdiScreenCapturer.CaptureRegion(_x, _y, _width, _height, _includeCursor);
 
                 if (_format == RecordingFormat.Mp4)
                 {
@@ -177,7 +202,7 @@ public sealed class ScreenRecorder : IDisposable
                 else
                 {
                     CaptureFrame gifFrame = frame;
-                    if (frame.Width > _gifMaxWidth)
+                    if (_gifMaxWidth > 0 && frame.Width > _gifMaxWidth)
                     {
                         int newH = Math.Max(1, (int)Math.Round(frame.Height * (_gifMaxWidth / (double)frame.Width)));
                         gifFrame = frame.Resize(_gifMaxWidth, newH);
@@ -185,12 +210,11 @@ public sealed class ScreenRecorder : IDisposable
 
                     long curMs = _elapsed.ElapsedMilliseconds;
                     int delayCs = _frameCount == 0
-                        ? Math.Max(4, (int)Math.Round(100.0 / _targetFps))
-                        : Math.Clamp((int)Math.Round((curMs - lastCaptureMs) / 10.0), 3, 50);
+                        ? Math.Max(2, (int)Math.Round(100.0 / _targetFps))
+                        : Math.Clamp((int)Math.Round((curMs - lastCaptureMs) / 10.0), 2, 50);
                     lastCaptureMs = curMs;
 
-                    // Keep memory bounded for very long GIF recordings (cap at 600 frames)
-                    if (gifFrames!.Count < 600)
+                    if (gifFrames!.Count < _gifProfile.MaxFrames)
                         gifFrames.Add(new GifEncoder.GifFrame(gifFrame, delayCs));
                 }
 
@@ -215,7 +239,15 @@ public sealed class ScreenRecorder : IDisposable
             }
             else if (_format == RecordingFormat.Gif && gifFrames is { Count: > 0 })
             {
-                GifEncoder.SaveToFile(_outputPath, gifFrames, loopForever: true, enableDithering: _enableGifDithering);
+                GifEncoder.SaveToFile(
+                    _outputPath,
+                    gifFrames,
+                    loopForever: true,
+                    enableDithering: _enableGifDithering,
+                    maxColors: _gifProfile.MaxColors,
+                    octreeDepth: _gifProfile.OctreeDepth,
+                    pixelTolerance: _gifProfile.PixelTolerance,
+                    fullSample: _gifProfile.FullSample);
             }
         }
         catch (OperationCanceledException)

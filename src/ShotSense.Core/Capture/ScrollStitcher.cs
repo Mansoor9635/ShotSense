@@ -14,18 +14,29 @@ public sealed class ScrollStitcher
     private int _currentHeight;
     private CaptureFrame? _lastFrame;
     private readonly int _maxHeight;
+    private readonly double _maxMatchScore;
+    private readonly double _maxVerifyDiff;
+    private readonly int _denseCols;
     private readonly int _stride;
 
     public int Width { get; }
     public int Height => _currentHeight;
     public int FrameCount { get; private set; }
 
-    public ScrollStitcher(CaptureFrame firstFrame, int maxHeight = 20000)
+    public ScrollStitcher(
+        CaptureFrame firstFrame,
+        int maxHeight = 32767,
+        double maxMatchScore = 10.0,
+        double maxVerifyDiff = 12.0,
+        int denseCols = 144)
     {
         ArgumentNullException.ThrowIfNull(firstFrame);
         Width = firstFrame.Width;
         _stride = firstFrame.Stride;
         _maxHeight = Math.Max(firstFrame.Height, maxHeight);
+        _maxMatchScore = Math.Max(4.0, maxMatchScore);
+        _maxVerifyDiff = Math.Max(4.0, maxVerifyDiff);
+        _denseCols = Math.Clamp(denseCols, 48, 256);
         _currentHeight = firstFrame.Height;
         _usedBytes = firstFrame.Stride * firstFrame.Height;
         // Preallocate 3x capacity using a flat doubling byte[] + BlockCopy (~50-100x faster than List<byte>.Add!)
@@ -74,8 +85,8 @@ public sealed class ScrollStitcher
         int sampleLeft = Math.Min(12, Width / 16);
         int sampleRight = Math.Max(sampleLeft + 16, Width - Math.Min(26, Width / 12));
 
-        // Build per-row luminance & horizontal-gradient signatures (sparse x sampling for real-time speed)
-        int stepX = Math.Max(1, (sampleRight - sampleLeft) / 96);
+        // Build per-row luminance & horizontal-gradient signatures (tuned by ScrollQualityProfile)
+        int stepX = Math.Max(1, (sampleRight - sampleLeft) / _denseCols);
         int cols = (sampleRight - sampleLeft + stepX - 1) / stepX;
 
         var prevSig = BuildRowSignatures(prev, sampleLeft, sampleRight, stepX, cols);
@@ -126,12 +137,12 @@ public sealed class ScrollStitcher
         }
 
         // Reject poor matches (score = weighted SAD in [0..255] intensity space)
-        if (bestOffset <= 0 || bestScore > 14.0)
+        if (bestOffset <= 0 || bestScore > _maxMatchScore)
             return new ScrollStitchResult(false, 0, _currentHeight, Math.Clamp(1.0 - bestScore / 60.0, 0, 1));
 
         // Verify with dense pixel check on a handful of overlapping rows to guard against uniform solid backgrounds
         double pixelVerify = VerifyPixelOverlap(prev, nextFrame, contentTop, bestOffset, contentHeight - bestOffset, sampleLeft, sampleRight);
-        if (pixelVerify > 18.0)
+        if (pixelVerify > _maxVerifyDiff)
             return new ScrollStitchResult(false, 0, _currentHeight, Math.Clamp(1.0 - pixelVerify / 60.0, 0, 1));
 
         double confidence = Math.Clamp(1.0 - bestScore / 28.0, 0.0, 1.0);
