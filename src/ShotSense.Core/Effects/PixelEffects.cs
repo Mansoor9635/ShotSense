@@ -223,78 +223,83 @@ public static class PixelEffects
         }
     }
 
-    private static void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int stride, int r)
+    private static unsafe void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int stride, int r)
     {
         double inv = 1.0 / (r + r + 1);
-        for (int y = 0; y < h; y++)
+        int maxW = w - 1;
+        fixed (byte* sBase = src)
+        fixed (byte* dBase = dst)
         {
-            int row = y * stride;
-            int sb = 0, sg = 0, sr = 0, sa = 0;
-            for (int k = -r; k <= r; k++)
+            for (int y = 0; y < h; y++)
             {
-                int cx = Math.Clamp(k, 0, w - 1);
-                int idx = row + cx * 4;
-                sb += src[idx];
-                sg += src[idx + 1];
-                sr += src[idx + 2];
-                sa += src[idx + 3];
-            }
+                byte* sr = sBase + (long)y * stride;
+                byte* dr = dBase + (long)y * stride;
+                int sb = 0, sg = 0, srSum = 0, sa = 0;
+                for (int k = -r; k <= r; k++)
+                {
+                    int cx = k < 0 ? 0 : (k > maxW ? maxW : k);
+                    byte* p = sr + cx * 4;
+                    sb += p[0]; sg += p[1]; srSum += p[2]; sa += p[3];
+                }
 
-            for (int x = 0; x < w; x++)
-            {
-                int di = row + x * 4;
-                dst[di] = (byte)(sb * inv);
-                dst[di + 1] = (byte)(sg * inv);
-                dst[di + 2] = (byte)(sr * inv);
-                dst[di + 3] = (byte)(sa * inv);
+                for (int x = 0; x < w; x++)
+                {
+                    byte* dp = dr + x * 4;
+                    dp[0] = (byte)(sb * inv);
+                    dp[1] = (byte)(sg * inv);
+                    dp[2] = (byte)(srSum * inv);
+                    dp[3] = (byte)(sa * inv);
 
-                int remX = Math.Clamp(x - r, 0, w - 1);
-                int addX = Math.Clamp(x + r + 1, 0, w - 1);
-                int ri = row + remX * 4;
-                int ai = row + addX * 4;
+                    int remX = x - r; if (remX < 0) remX = 0;
+                    int addX = x + r + 1; if (addX > maxW) addX = maxW;
+                    byte* rp = sr + remX * 4;
+                    byte* ap = sr + addX * 4;
 
-                sb += src[ai] - src[ri];
-                sg += src[ai + 1] - src[ri + 1];
-                sr += src[ai + 2] - src[ri + 2];
-                sa += src[ai + 3] - src[ri + 3];
+                    sb += ap[0] - rp[0];
+                    sg += ap[1] - rp[1];
+                    srSum += ap[2] - rp[2];
+                    sa += ap[3] - rp[3];
+                }
             }
         }
     }
 
-    private static void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int stride, int r)
+    private static unsafe void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int stride, int r)
     {
         double inv = 1.0 / (r + r + 1);
-        for (int x = 0; x < w; x++)
+        int maxH = h - 1;
+        fixed (byte* sBase = src)
+        fixed (byte* dBase = dst)
         {
-            int col = x * 4;
-            int sb = 0, sg = 0, sr = 0, sa = 0;
-            for (int k = -r; k <= r; k++)
+            for (int x = 0; x < w; x++)
             {
-                int cy = Math.Clamp(k, 0, h - 1);
-                int idx = cy * stride + col;
-                sb += src[idx];
-                sg += src[idx + 1];
-                sr += src[idx + 2];
-                sa += src[idx + 3];
-            }
+                int col = x * 4;
+                int sb = 0, sg = 0, srSum = 0, sa = 0;
+                for (int k = -r; k <= r; k++)
+                {
+                    int cy = k < 0 ? 0 : (k > maxH ? maxH : k);
+                    byte* p = sBase + (long)cy * stride + col;
+                    sb += p[0]; sg += p[1]; srSum += p[2]; sa += p[3];
+                }
 
-            for (int y = 0; y < h; y++)
-            {
-                int di = y * stride + col;
-                dst[di] = (byte)(sb * inv);
-                dst[di + 1] = (byte)(sg * inv);
-                dst[di + 2] = (byte)(sr * inv);
-                dst[di + 3] = (byte)(sa * inv);
+                for (int y = 0; y < h; y++)
+                {
+                    byte* dp = dBase + (long)y * stride + col;
+                    dp[0] = (byte)(sb * inv);
+                    dp[1] = (byte)(sg * inv);
+                    dp[2] = (byte)(srSum * inv);
+                    dp[3] = (byte)(sa * inv);
 
-                int remY = Math.Clamp(y - r, 0, h - 1);
-                int addY = Math.Clamp(y + r + 1, 0, h - 1);
-                int ri = remY * stride + col;
-                int ai = addY * stride + col;
+                    int remY = y - r; if (remY < 0) remY = 0;
+                    int addY = y + r + 1; if (addY > maxH) addY = maxH;
+                    byte* rp = sBase + (long)remY * stride + col;
+                    byte* ap = sBase + (long)addY * stride + col;
 
-                sb += src[ai] - src[ri];
-                sg += src[ai + 1] - src[ri + 1];
-                sr += src[ai + 2] - src[ri + 2];
-                sa += src[ai + 3] - src[ri + 3];
+                    sb += ap[0] - rp[0];
+                    sg += ap[1] - rp[1];
+                    srSum += ap[2] - rp[2];
+                    sa += ap[3] - rp[3];
+                }
             }
         }
     }

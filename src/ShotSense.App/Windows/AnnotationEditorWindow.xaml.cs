@@ -100,9 +100,12 @@ public partial class AnnotationEditorWindow : Window
     private void UpdateMetaLabel()
     {
         if (EditorCanvas.BaseFrame is not { } f) return;
-        string fmt = _settings.DefaultImageFormat.Equals("Jpeg", StringComparison.OrdinalIgnoreCase)
-            ? "JPEG (lossy q=100)"
-            : "PNG (lossless)";
+        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
+        {
+            "JPEG" => "JPEG (lossy q=100)",
+            "TIFF" => "TIFF (uncompressed lossless)",
+            _ => "PNG (lossless)"
+        };
         ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {fmt}";
     }
 
@@ -451,7 +454,7 @@ public partial class AnnotationEditorWindow : Window
         {
             FileName = System.IO.Path.GetFileName(defaultPath),
             InitialDirectory = System.IO.Path.GetDirectoryName(defaultPath),
-            Filter = "PNG Image - Lossless (*.png)|*.png|JPEG Image - Lossy q=100 (*.jpg)|*.jpg"
+            Filter = "PNG Image - Lossless (*.png)|*.png|TIFF Image - Uncompressed Lossless (*.tif)|*.tif|JPEG Image - Lossy q=100 (*.jpg)|*.jpg"
         };
         if (dlg.ShowDialog(this) != true) return;
 

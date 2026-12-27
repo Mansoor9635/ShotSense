@@ -98,7 +98,7 @@ public partial class PinnedWindow : Window
         {
             HoverBar.Visibility = Visibility.Collapsed;
             FrameBorder.Opacity = Math.Min(_opacityVal, 0.68);
-            ShowBadge("Click-through ON · Ctrl+Alt+P or Tray to unlock");
+            ShowBadge("Click-through ON · Ctrl+Alt+Shift+P or Tray to unlock");
         }
         else
         {

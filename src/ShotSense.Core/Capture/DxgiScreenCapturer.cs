@@ -14,6 +14,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private nint _context;
     private nint _duplication;
     private nint _stagingTexture;
+    private int _stagingFormat = DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM;
     private int _outputWidth;
     private int _outputHeight;
     private Win32Native.RECT _outputBounds;
@@ -22,7 +23,10 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private CaptureFrame? _lastFrame;
 
     public bool IsDxgiActive => _available && _duplication != 0;
-    public string ActiveBackend => IsDxgiActive ? "DXGI Desktop Duplication (D3D11)" : "Win32 GDI BitBlt";
+    public bool IsHdrOutput => _stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    public string ActiveBackend => IsDxgiActive
+        ? (IsHdrOutput ? "DXGI Desktop Duplication (D3D11 HDR→sRGB)" : "DXGI Desktop Duplication (D3D11)")
+        : "Win32 GDI BitBlt";
     public Win32Native.RECT OutputBounds => _outputBounds;
     public string? LastError { get; private set; }
 
@@ -261,15 +265,29 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             {
                 DxgiNative.D3D11Texture2D_GetDesc(frameTexture, out var srcDesc);
                 if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
-                {
-                    // Display resolution changed dynamically
                     return null;
-                }
-                if (srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
+
+                // Recreate staging texture dynamically if desktop format switches between SDR BGRA8 and HDR FP16
+                if (srcDesc.Format != _stagingFormat &&
+                    (srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM || srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT))
                 {
-                    // HDR scRGB desktop — fall back cleanly to GDI tone-mapped capture instead of corrupted colors
-                    LastError = "HDR scRGB output detected; falling back to tone-mapped GDI capture.";
-                    return null;
+                    DxgiNative.SafeRelease(ref _stagingTexture);
+                    var stDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
+                    {
+                        Width = (uint)_outputWidth,
+                        Height = (uint)_outputHeight,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = srcDesc.Format,
+                        SampleDesc = new DxgiNative.DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+                        Usage = DxgiNative.D3D11_USAGE_STAGING,
+                        BindFlags = 0,
+                        CPUAccessFlags = DxgiNative.D3D11_CPU_ACCESS_READ,
+                        MiscFlags = 0
+                    };
+                    if (DxgiNative.D3D11Device_CreateTexture2D(_device, stDesc, out _stagingTexture) < 0)
+                        return null;
+                    _stagingFormat = srcDesc.Format;
                 }
 
                 DxgiNative.D3D11Context_CopyResource(_context, _stagingTexture, frameTexture);
@@ -286,20 +304,34 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             try
             {
                 _lastFrame ??= new CaptureFrame(_outputWidth, _outputHeight);
-                int rowBytes = _outputWidth * 4;
                 byte* srcBase = (byte*)mapped.pData;
                 fixed (byte* dstBase = _lastFrame.Pixels)
                 {
-                    for (int y = 0; y < _outputHeight; y++)
+                    if (_stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
                     {
-                        Buffer.MemoryCopy(
-                            srcBase + y * mapped.RowPitch,
-                            dstBase + y * _lastFrame.Stride,
-                            rowBytes,
-                            rowBytes);
+                        // Fast LUT-backed IEEE FP16 scRGB linear -> sRGB 8-bit conversion (zero MathF.Pow in hot loop)
+                        for (int y = 0; y < _outputHeight; y++)
+                        {
+                            CaptureFrame.ConvertHdrFp16RowToBgra8(
+                                (ushort*)(srcBase + (long)y * mapped.RowPitch),
+                                dstBase + (long)y * _lastFrame.Stride,
+                                _outputWidth);
+                        }
+                    }
+                    else
+                    {
+                        long rowBytes = (long)_outputWidth * 4;
+                        for (int y = 0; y < _outputHeight; y++)
+                        {
+                            Buffer.MemoryCopy(
+                                srcBase + (long)y * mapped.RowPitch,
+                                dstBase + (long)y * _lastFrame.Stride,
+                                rowBytes,
+                                rowBytes);
+                        }
+                        _lastFrame.EnsureOpaqueAlpha();
                     }
                 }
-                _lastFrame.EnsureOpaqueAlpha();
                 return _lastFrame;
             }
             finally

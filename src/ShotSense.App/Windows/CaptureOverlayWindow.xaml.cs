@@ -806,7 +806,12 @@ public partial class CaptureOverlayWindow : Window
         SelectionBorder.BorderThickness = new Thickness(isWindowHover ? 2 : 1.5);
 
         var pxRect = DipToScreenRect(rect);
-        string fmt = _settings.DefaultImageFormat.Equals("Jpeg", StringComparison.OrdinalIgnoreCase) ? "JPEG lossy" : "PNG lossless";
+        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
+        {
+            "JPEG" => "JPEG lossy",
+            "TIFF" => "TIFF lossless",
+            _ => "PNG lossless"
+        };
         DimText.Text = $"{pxRect.Width} × {pxRect.Height} px  ·  {fmt}";
         DimPill.Visibility = Visibility.Visible;
         double dimY = rect.Top >= 28 ? rect.Top - 24 : rect.Bottom + 6;

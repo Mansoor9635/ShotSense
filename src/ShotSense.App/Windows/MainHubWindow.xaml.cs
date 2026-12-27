@@ -10,6 +10,7 @@ using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Settings;
+using ShotSense.Core.Updates;
 
 namespace ShotSense.App.Windows;
 
@@ -42,12 +43,15 @@ public partial class MainHubWindow : Window
     private readonly Action _triggerRuler;
     private readonly Action _triggerPicker;
     private readonly Action _restoreLastCapture;
+    private readonly Func<Task<UpdateCheckResult>> _checkForUpdates;
+    private readonly Func<UpdateReleaseInfo, IProgress<double>, Task> _downloadAndInstallUpdate;
     private readonly Action<string> _openRecent;
     private readonly Action<string> _pinRecent;
     private readonly Action<string> _copyRecent;
     private readonly Action<string> _deleteRecent;
     private readonly Action _onSettingsSaved;
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
+    private UpdateReleaseInfo? _pendingUpdate;
     private bool _loadingUi;
 
     public MainHubWindow(
@@ -58,6 +62,8 @@ public partial class MainHubWindow : Window
         Action triggerRuler,
         Action triggerPicker,
         Action restoreLastCapture,
+        Func<Task<UpdateCheckResult>> checkForUpdates,
+        Func<UpdateReleaseInfo, IProgress<double>, Task> downloadAndInstallUpdate,
         Action<string> openRecent,
         Action<string> pinRecent,
         Action<string> copyRecent,
@@ -73,6 +79,8 @@ public partial class MainHubWindow : Window
         _triggerRuler = triggerRuler;
         _triggerPicker = triggerPicker;
         _restoreLastCapture = restoreLastCapture;
+        _checkForUpdates = checkForUpdates;
+        _downloadAndInstallUpdate = downloadAndInstallUpdate;
         _openRecent = openRecent;
         _pinRecent = pinRecent;
         _copyRecent = copyRecent;
@@ -112,7 +120,12 @@ public partial class MainHubWindow : Window
     private void UpdateHeaderSubtitle()
     {
         string backend = _getBackendName().Contains("DXGI") ? "DXGI D3D11" : "GDI";
-        string fmt = _settings.DefaultImageFormat.Equals("Jpeg", StringComparison.OrdinalIgnoreCase) ? "JPEG (lossy q=100)" : "PNG (lossless)";
+        string fmt = _settings.DefaultImageFormat.ToUpperInvariant() switch
+        {
+            "JPEG" => "JPEG (lossy q=100)",
+            "TIFF" => "TIFF (uncompressed lossless)",
+            _ => "PNG (lossless)"
+        };
         SubtitleStatus.Text = $"{backend} · {fmt} · {GlassCapabilityService.GetStatusSummary(_settings)}";
         GlassStatusHint.Text = $"Active rendering mode: {GlassCapabilityService.GetStatusSummary(_settings)}";
 
@@ -310,7 +323,16 @@ public partial class MainHubWindow : Window
             SelectComboText(GifFpsBox, _settings.GifFps.ToString());
             SelectComboText(RedactDefaultBox, _settings.DefaultBlurMode);
 
-            FormatBox.SelectedIndex = _settings.DefaultImageFormat.Equals("Jpeg", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            FormatBox.SelectedIndex = _settings.DefaultImageFormat.ToUpperInvariant() switch
+            {
+                "TIFF" => 1,
+                "JPEG" => 2,
+                _ => 0
+            };
+
+            ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
+            UpdateRepoBox.Text = _settings.UpdateRepo;
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -419,6 +441,9 @@ public partial class MainHubWindow : Window
         _settings.MinimizeToTrayOnClose = ChkMinimizeToTray.IsChecked == true;
         _settings.IncludeCursorInRecordings = ChkIncludeCursor.IsChecked == true;
         _settings.EnableGifDithering = ChkGifDither.IsChecked == true;
+        _settings.CheckUpdatesOnStartup = ChkAutoCheckUpdates.IsChecked == true;
+        if (!string.IsNullOrWhiteSpace(UpdateRepoBox.Text))
+            _settings.UpdateRepo = UpdateRepoBox.Text.Trim();
 
         if (int.TryParse((DelayBox.SelectedItem as ComboBoxItem)?.Content?.ToString(), out int delay))
             _settings.CaptureDelaySeconds = delay;
@@ -438,6 +463,78 @@ public partial class MainHubWindow : Window
         UpdateHeaderSubtitle();
         SettingsSavedLabel.Text = "Saved";
         SetStatus("Preferences saved & hotkeys updated.");
+    }
+
+    public void NotifyUpdateAvailable(UpdateCheckResult result)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (result.UpdateAvailable && result.LatestRelease is { } rel)
+            {
+                _pendingUpdate = rel;
+                UpdateBannerText.Text = $"ShotSense v{rel.NormalizedVersion} is ready ({rel.InstallerSizeBytes / 1048576.0:F1} MB)";
+                UpdateBanner.Visibility = Visibility.Visible;
+                UpdateStatusText.Text = $"Update available: v{rel.NormalizedVersion} — click Install & restart.";
+                BtnInstallUpdate.Visibility = Visibility.Visible;
+            }
+        });
+    }
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        BtnCheckUpdates.IsEnabled = false;
+        UpdateStatusText.Text = "Checking GitHub Releases...";
+        try
+        {
+            var res = await _checkForUpdates();
+            if (res.ErrorMessage is not null)
+            {
+                UpdateStatusText.Text = $"Check failed: {res.ErrorMessage}";
+            }
+            else if (res.UpdateAvailable && res.LatestRelease is { } rel)
+            {
+                NotifyUpdateAvailable(res);
+            }
+            else
+            {
+                UpdateStatusText.Text = $"You're up to date (v{res.CurrentVersion}).";
+                BtnInstallUpdate.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            BtnCheckUpdates.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate is null) return;
+        BtnBannerUpdate.IsEnabled = false;
+        BtnInstallUpdate.IsEnabled = false;
+        UpdateBannerProgress.Visibility = Visibility.Visible;
+        UpdateSettingsProgress.Visibility = Visibility.Visible;
+        UpdateStatusText.Text = $"Downloading {_pendingUpdate.InstallerAssetName}...";
+
+        var progress = new Progress<double>(p =>
+        {
+            UpdateBannerProgress.Value = p;
+            UpdateSettingsProgress.Value = p;
+            UpdateStatusText.Text = $"Downloading update... {p * 100:0}%";
+        });
+
+        try
+        {
+            await _downloadAndInstallUpdate(_pendingUpdate, progress);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"Update failed: {ex.Message}";
+            BtnBannerUpdate.IsEnabled = true;
+            BtnInstallUpdate.IsEnabled = true;
+            UpdateBannerProgress.Visibility = Visibility.Collapsed;
+            UpdateSettingsProgress.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnTitleBarDrag(object sender, MouseButtonEventArgs e) => DragMove();

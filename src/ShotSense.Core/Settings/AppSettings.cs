@@ -12,11 +12,15 @@ public sealed class AppSettings
     public bool AutoCopyToClipboard { get; set; } = true;
     public bool CopyAutoSaves { get; set; } = true;
     public bool ShowFloatingToolbar { get; set; } = true;
-    public string DefaultImageFormat { get; set; } = "Png"; // Png (lossless) | Jpeg (lossy q=100)
+    public string DefaultImageFormat { get; set; } = "Png"; // Png (lossless) | Tiff (uncompressed lossless) | Jpeg (lossy q=100)
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool LaunchAtStartup { get; set; } = false;
     public bool ExcludeOwnUiFromCapture { get; set; } = true;
     public int CaptureDelaySeconds { get; set; } = 0;
+
+    // In-app updates (GitHub Releases — installer only)
+    public string UpdateRepo { get; set; } = "Mansoor9635/ShotSense";
+    public bool CheckUpdatesOnStartup { get; set; } = true;
 
     // Appearance & Motion
     public string ThemeMode { get; set; } = "System"; // System | Light | Dark
@@ -42,7 +46,25 @@ public sealed class AppSettings
 
     public Dictionary<string, string> Hotkeys { get; set; } = CreateDefaultHotkeys();
 
+    /// <summary>
+    /// Unique zero-clash Ctrl+Alt+Shift chords that avoid Windows Snipping Tool (Win+Shift+S),
+    /// VS Code, Chrome/Edge/Firefox, Office, Discord, NVIDIA GeForce, and AMD Adrenalin shortcuts.
+    /// </summary>
     public static Dictionary<string, string> CreateDefaultHotkeys() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Region"] = "Ctrl+Alt+Shift+S",
+        ["Window"] = "Ctrl+Alt+Shift+W",
+        ["Fullscreen"] = "Ctrl+Alt+Shift+F",
+        ["Scroll"] = "Ctrl+Alt+Shift+L",
+        ["Ocr"] = "Ctrl+Alt+Shift+O",
+        ["RecordMp4"] = "Ctrl+Alt+Shift+R",
+        ["RecordGif"] = "Ctrl+Alt+Shift+G",
+        ["ColorPicker"] = "Ctrl+Alt+Shift+C",
+        ["Ruler"] = "Ctrl+Alt+Shift+M",
+        ["TogglePinClickThrough"] = "Ctrl+Alt+Shift+P"
+    };
+
+    private static readonly Dictionary<string, string> LegacyDefaults = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Region"] = "Ctrl+Shift+S",
         ["Window"] = "Ctrl+Shift+W",
@@ -79,8 +101,18 @@ public sealed class AppSettings
                 if (loaded is not null)
                 {
                     loaded.Hotkeys ??= CreateDefaultHotkeys();
-                    foreach (var (k, v) in CreateDefaultHotkeys())
-                        loaded.Hotkeys.TryAdd(k, v);
+                    var defaults = CreateDefaultHotkeys();
+                    // Upgrade legacy colliding defaults cleanly while keeping user-customized chords untouched
+                    foreach (var (k, v) in defaults)
+                    {
+                        if (!loaded.Hotkeys.TryGetValue(k, out var existing) ||
+                            (LegacyDefaults.TryGetValue(k, out var legacy) && string.Equals(existing, legacy, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            loaded.Hotkeys[k] = v;
+                        }
+                    }
+                    if (string.IsNullOrWhiteSpace(loaded.UpdateRepo))
+                        loaded.UpdateRepo = "Mansoor9635/ShotSense";
                     return loaded;
                 }
             }
@@ -102,8 +134,12 @@ public sealed class AppSettings
     public string GetHotkey(string action) =>
         Hotkeys.TryGetValue(action, out var v) ? v : string.Empty;
 
-    public string DefaultImageExtension =>
-        string.Equals(DefaultImageFormat, "Jpeg", StringComparison.OrdinalIgnoreCase) ? "jpg" : "png";
+    public string DefaultImageExtension => DefaultImageFormat.ToUpperInvariant() switch
+    {
+        "JPEG" => "jpg",
+        "TIFF" => "tif",
+        _ => "png"
+    };
 
     public string NextOutputPath(string prefix, string extension)
     {

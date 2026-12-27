@@ -22,7 +22,7 @@
             <MenuItem Header="Save PNG..." Click="OnSaveClick" />
             <Separator />
             <MenuItem Header="Always on Top" IsCheckable="True" IsChecked="True" Click="OnToggleTopmost" />
-            <MenuItem Header="Enable Click-Through" InputGestureText="Ctrl+Alt+P to unlock" Click="OnEnableClickThrough" />
+            <MenuItem Header="Enable Click-Through" InputGestureText="Ctrl+Alt+Shift+P to unlock" Click="OnEnableClickThrough" />
             <MenuItem Header="Reset Zoom &amp; Opacity" Click="OnResetClick" />
             <Separator />
             <MenuItem Header="Close Pin" Click="OnCloseClick" />
@@ -50,7 +50,7 @@
                         <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Open in Studio" Click="OnEditClick">
                             <TextBlock Text="{StaticResource Glyph.Draw}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
-                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Click-through (Ctrl+Alt+P or tray to unlock)" Click="OnEnableClickThrough">
+                        <Button Style="{StaticResource ToolbarIconButton}" Width="26" Height="26" ToolTip="Click-through (Ctrl+Alt+Shift+P or tray to unlock)" Click="OnEnableClickThrough">
                             <TextBlock Text="{StaticResource Glyph.PassThrough}" FontFamily="{StaticResource Font.Icons}" FontSize="12" />
                         </Button>
                         <Slider x:Name="OpacitySlider" Width="62" Minimum="0.22" Maximum="1.0" Value="1.0"

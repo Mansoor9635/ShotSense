@@ -13,6 +13,7 @@ using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Settings;
+using ShotSense.Core.Updates;
 
 namespace ShotSense.App.Services;
 
@@ -67,6 +68,8 @@ public sealed class AppController : IDisposable
             OpenRuler,
             OpenColorPicker,
             RestoreLastCapture,
+            CheckForUpdatesAsync,
+            DownloadAndInstallUpdateAsync,
             OpenRecentFile,
             PinRecentFile,
             CopyRecentFile,
@@ -82,6 +85,12 @@ public sealed class AppController : IDisposable
         RegisterHotkeyHost();
         ReRegisterHotkeys();
         LoadExistingRecentFiles();
+
+        // Pre-warm HLSL glass shader off the UI thread so the very first capture has zero shader-compile stall!
+        _ = Task.Run(() => _ = LiquidGlassShaderEffect.IsSupported);
+
+        if (_settings.CheckUpdatesOnStartup)
+            _ = CheckForUpdatesSilentlyOnStartupAsync();
 
         if (!startMinimized)
             _hub.Show();
@@ -147,6 +156,7 @@ public sealed class AppController : IDisposable
         if (_pins.Any(p => p.IsClickThrough))
             menu.Items.Add(MakeTrayItem("Unlock Click-Through Pins", _settings.GetHotkey("TogglePinClickThrough"), UnlockAllClickThroughPins));
         menu.Items.Add(MakeTrayItem("Close All Pins", null, CloseAllPins));
+        menu.Items.Add(MakeTrayItem("Check for Updates...", null, () => { ShowHub(); _ = CheckForUpdatesFromTrayAsync(); }));
         menu.Items.Add(MakeTrayItem("Open Captures Folder", null, () =>
         {
             Directory.CreateDirectory(_settings.SaveFolder);
@@ -190,11 +200,59 @@ public sealed class AppController : IDisposable
         foreach (var (id, _) in HotkeyBindings)
             Win32Native.UnregisterHotKey(hwnd, id);
 
+        var conflicts = new List<string>();
         foreach (var (id, key) in HotkeyBindings)
         {
-            if (DisplayTopology.TryParseHotkey(_settings.GetHotkey(key), out uint mods, out uint vk))
-                Win32Native.RegisterHotKey(hwnd, id, mods, vk);
+            string chord = _settings.GetHotkey(key);
+            if (string.IsNullOrWhiteSpace(chord)) continue;
+            if (DisplayTopology.TryParseHotkey(chord, out uint mods, out uint vk))
+            {
+                if (!Win32Native.RegisterHotKey(hwnd, id, mods, vk))
+                    conflicts.Add($"{key} ({chord})");
+            }
         }
+
+        if (conflicts.Count > 0)
+            _hub?.SetStatus($"Shortcut clash: {string.Join(", ", conflicts)}");
+        else
+            _hub?.SetStatus("All global shortcuts active with zero clashes");
+    }
+
+    private string CurrentAppVersion =>
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+
+    private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
+        await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
+
+    private async Task CheckForUpdatesSilentlyOnStartupAsync()
+    {
+        await Task.Delay(3000);
+        var res = await CheckForUpdatesAsync();
+        if (res.UpdateAvailable && res.LatestRelease is not null)
+        {
+            _hub?.NotifyUpdateAvailable(res);
+            ShowBalloon("ShotSense update available", $"v{res.LatestRelease.NormalizedVersion} is ready to install.");
+        }
+    }
+
+    private async Task CheckForUpdatesFromTrayAsync()
+    {
+        var res = await CheckForUpdatesAsync();
+        if (res.UpdateAvailable && res.LatestRelease is not null)
+        {
+            _hub?.NotifyUpdateAvailable(res);
+            ShowBalloon("Update available", $"v{res.LatestRelease.NormalizedVersion} — click Update & Restart in Hub.");
+        }
+        else if (res.ErrorMessage is null)
+        {
+            ShowBalloon("ShotSense is up to date", $"Running v{CurrentAppVersion}");
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(UpdateReleaseInfo release, IProgress<double> progress)
+    {
+        string installerPath = await UpdateService.DownloadAndVerifyInstallerAsync(release, progress);
+        UpdateService.LaunchInstallerAndExit(installerPath, () => System.Windows.Application.Current.Shutdown());
     }
 
     private nint HotkeyWndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -513,7 +571,12 @@ public sealed class AppController : IDisposable
         string ext = _settings.DefaultImageExtension;
         string path = _settings.NextOutputPath(prefix, ext);
         var thumb = MakeThumbnail(bitmap);
-        string kind = ext.Equals("jpg", StringComparison.OrdinalIgnoreCase) ? "JPG" : "PNG";
+        string kind = ext.ToUpperInvariant() switch
+        {
+            "JPG" => "JPG",
+            "TIF" => "TIF",
+            _ => "PNG"
+        };
 
         await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path));
         AddRecentEntry(path, kind, thumb);
