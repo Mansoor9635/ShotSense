@@ -27,6 +27,7 @@ public partial class AnnotationEditorWindow : Window
     private readonly AppSettings _settings;
     private readonly Action<BitmapSource, string> _onPinRequested;
     private readonly Action<string>? _onSavedToFile;
+    private readonly Action<string>? _onOpenExternalFile;
     private readonly Func<string, string> _nextOutputPath;
     private readonly DispatcherTimer _toastTimer;
 
@@ -43,7 +44,8 @@ public partial class AnnotationEditorWindow : Window
         AppSettings settings,
         Func<string, string> nextOutputPath,
         Action<BitmapSource, string> onPinRequested,
-        Action<string>? onSavedToFile = null)
+        Action<string>? onSavedToFile = null,
+        Action<string>? onOpenExternalFile = null)
     {
         InitializeComponent();
 
@@ -51,6 +53,7 @@ public partial class AnnotationEditorWindow : Window
         _nextOutputPath = nextOutputPath;
         _onPinRequested = onPinRequested;
         _onSavedToFile = onSavedToFile;
+        _onOpenExternalFile = onOpenExternalFile;
 
         EditorCanvas.SetBaseFrame(frame, clearHistory: true);
         EditorCanvas.AttachInlineTextHost(CanvasHost);
@@ -547,6 +550,18 @@ public partial class AnnotationEditorWindow : Window
             if (e.Key == Key.Y) { EditorCanvas.Redo(); e.Handled = true; return; }
             if (e.Key == Key.C) { OnCopyClick(sender, e); e.Handled = true; return; }
             if (e.Key == Key.S) { OnSaveAsClick(sender, e); e.Handled = true; return; }
+            if (e.Key == Key.O)
+            {
+                e.Handled = true;
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Open Image in ShotSense Studio",
+                    Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico;*.gif"
+                };
+                if (dlg.ShowDialog(this) == true)
+                    _onOpenExternalFile?.Invoke(dlg.FileName);
+                return;
+            }
         }
 
         switch (e.Key)
@@ -566,6 +581,24 @@ public partial class AnnotationEditorWindow : Window
             case Key.B: _activeRedactTool = AnnotationTool.Blur; SetDockMode("Redact"); break;
             case Key.M: _activeRedactTool = AnnotationTool.Pixelate; SetDockMode("Redact"); break;
             case Key.O: SetDockMode("OCR"); break;
+        }
+    }
+
+    private void OnEditorDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)
+            ? System.Windows.DragDropEffects.Copy
+            : System.Windows.DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnEditorDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+            e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var f in files)
+                _onOpenExternalFile?.Invoke(f);
         }
     }
 

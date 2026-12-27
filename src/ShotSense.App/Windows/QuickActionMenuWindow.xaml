@@ -1,0 +1,62 @@
+<Window x:Class="ShotSense.App.Windows.QuickActionMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotSense Quick Menu"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        KeyDown="OnWindowKeyDown"
+        Deactivated="OnWindowDeactivated">
+    <Grid Margin="14">
+        <Border x:Name="MenuShell" Width="356" Style="{StaticResource GlassSurface}"
+                Background="{DynamicResource Brush.PopupBg}" CornerRadius="20" Padding="14"
+                RenderTransformOrigin="0.5,0.5">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.42" Color="Black" />
+            </Border.Effect>
+            <StackPanel>
+                <!-- Header -->
+                <Grid Margin="2,0,0,10">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource Brush.Accent}" Margin="0,0,9,0">
+                            <TextBlock Text="{StaticResource Glyph.Bolt}" FontFamily="{StaticResource Font.Icons}"
+                                       FontSize="13" Foreground="{DynamicResource Brush.TextOnAccent}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Quick Screen Menu" FontFamily="{StaticResource Font.Display}"
+                                       FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <TextBlock Text="Perform any task right over your live screen" FontSize="10"
+                                       Foreground="{DynamicResource Brush.TextMuted}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="24"
+                            HorizontalAlignment="Right" ToolTip="Close (Esc)" Click="OnCloseClick">
+                        <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="9" />
+                    </Button>
+                </Grid>
+
+                <!-- 10 Instant Action Cards -->
+                <UniformGrid x:Name="ActionsGrid" Columns="2" Margin="0,0,-6,6" />
+
+                <!-- Footer Quick Links -->
+                <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Margin="2,4,2,0" Padding="0,8,0,0">
+                    <Grid>
+                        <TextBlock Text="Press key or Esc to close" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="10,4" FontSize="10.5"
+                                Click="OnOpenHubClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Home}" FontFamily="{StaticResource Font.Icons}" FontSize="11" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Open Hub" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

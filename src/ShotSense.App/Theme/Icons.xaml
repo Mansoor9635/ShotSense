@@ -60,5 +60,8 @@
     <sys:String x:Key="Glyph.Moon">&#xE708;</sys:String>         <!-- Dark -->
     <sys:String x:Key="Glyph.Frame">&#xE8A7;</sys:String>        <!-- Frame -->
     <sys:String x:Key="Glyph.PassThrough">&#xE890;</sys:String>  <!-- View / Click-through -->
+    <sys:String x:Key="Glyph.OpenFile">&#xE8E5;</sys:String>     <!-- OpenFile -->
+    <sys:String x:Key="Glyph.Bolt">&#xE945;</sys:String>         <!-- LightningBolt / Quick Live Menu -->
+    <sys:String x:Key="Glyph.Home">&#xE80F;</sys:String>         <!-- Home / Hub -->
 
 </ResourceDictionary>

@@ -380,10 +380,11 @@ public class OcrAndSettingsTests
         Assert.True((mods & Win32Native.MOD_SHIFT) != 0);
         Assert.Equal((uint)'S', vk);
 
-        // Verify all 10 default hotkeys are unique & valid Win32 chords
+        // Verify all 11 default hotkeys (incl. QuickMenu) are unique & valid Win32 chords
         var defaults = AppSettings.CreateDefaultHotkeys();
-        Assert.Equal(10, defaults.Count);
-        Assert.Equal(10, defaults.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(11, defaults.Count);
+        Assert.Equal(11, defaults.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal("Ctrl+Alt+Shift+Q", defaults["QuickMenu"]);
         foreach (var (_, chord) in defaults)
             Assert.True(DisplayTopology.TryParseHotkey(chord, out _, out _), $"Invalid chord: {chord}");
 

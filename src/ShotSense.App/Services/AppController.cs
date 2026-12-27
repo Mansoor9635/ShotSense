@@ -35,8 +35,19 @@ public sealed class AppController : IDisposable
         (HotkeyBase + 7, "Scroll"),
         (HotkeyBase + 8, "Fullscreen"),
         (HotkeyBase + 9, "RecordGif"),
-        (HotkeyBase + 10, "TogglePinClickThrough")
+        (HotkeyBase + 10, "TogglePinClickThrough"),
+        (HotkeyBase + 11, "QuickMenu")
     ];
+
+    private static readonly HashSet<string> SupportedImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".ico", ".gif"
+    };
+
+    private static readonly string OpenQueuePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ShotSense",
+        "open_queue.txt");
 
     private readonly AppSettings _settings;
     private readonly ToastService _toasts;
@@ -45,6 +56,8 @@ public sealed class AppController : IDisposable
     private PendingDeletedFile? _pendingDelete;
     private DxgiScreenCapturer? _backendProbe;
     private MainHubWindow? _hub;
+    private QuickBubbleWindow? _bubble;
+    private QuickActionMenuWindow? _quickMenu;
     private NotifyIcon? _trayIcon;
     private HwndSource? _hotkeyHost;
     private bool _captureInProgress;
@@ -73,6 +86,9 @@ public sealed class AppController : IDisposable
             OpenRuler,
             OpenColorPicker,
             RestoreLastCapture,
+            OpenExternalFileDialog,
+            OpenExternalFile,
+            () => SummonQuickMenu(null),
             CheckForUpdatesAsync,
             DownloadAndInstallUpdateAsync,
             OpenRecentFile,
@@ -86,6 +102,7 @@ public sealed class AppController : IDisposable
                 _settings.Save();
                 ReRegisterHotkeys();
                 ApplyCaptureExclusionToAllWindows();
+                SyncQuickBubble();
                 _toasts.Show("Preferences saved", "Settings and global shortcuts updated.");
             });
 
@@ -93,6 +110,7 @@ public sealed class AppController : IDisposable
         RegisterHotkeyHost();
         ReRegisterHotkeys();
         LoadExistingRecentFiles();
+        SyncQuickBubble();
 
         // Pre-warm HLSL glass shader off the UI thread so the very first capture has zero shader-compile stall!
         _ = Task.Run(() => _ = LiquidGlassShaderEffect.IsSupported);
@@ -118,8 +136,75 @@ public sealed class AppController : IDisposable
     {
         if (_hub is not null)
             WindowBackdropService.SetExcludedFromCapture(_hub, _settings.ExcludeOwnUiFromCapture);
+        if (_bubble is not null)
+            WindowBackdropService.SetExcludedFromCapture(_bubble, _settings.ExcludeOwnUiFromCapture);
         foreach (var pin in _pins)
             WindowBackdropService.SetExcludedFromCapture(pin, _settings.ExcludeOwnUiFromCapture);
+    }
+
+    private void SyncQuickBubble()
+    {
+        if (_settings.ShowFloatingQuickBubble)
+        {
+            if (_bubble is null)
+            {
+                _bubble = new QuickBubbleWindow(
+                    _settings,
+                    pt => SummonQuickMenu(pt),
+                    ShowHub,
+                    () =>
+                    {
+                        _settings.ShowFloatingQuickBubble = false;
+                        _settings.Save();
+                        SyncQuickBubble();
+                        _toasts.Show("Quick bubble hidden", $"Press {_settings.GetHotkey("QuickMenu")} or re-enable in Settings.", ToastKind.Info, durationMs: 3200);
+                    });
+                _bubble.Show();
+            }
+            else if (!_bubble.IsVisible)
+            {
+                _bubble.Show();
+            }
+            WindowBackdropService.SetExcludedFromCapture(_bubble, _settings.ExcludeOwnUiFromCapture);
+        }
+        else if (_bubble is not null)
+        {
+            _bubble.Close();
+            _bubble = null;
+        }
+    }
+
+    public void SummonQuickMenu(System.Windows.Point? anchorScreenPx)
+    {
+        if (_quickMenu is not null)
+        {
+            _quickMenu.Close();
+            _quickMenu = null;
+            return;
+        }
+
+        _quickMenu = new QuickActionMenuWindow(
+            _settings,
+            actionId =>
+            {
+                switch (actionId)
+                {
+                    case "Region": StartOverlayCapture(CaptureMode.Region); break;
+                    case "Window": StartOverlayCapture(CaptureMode.Window); break;
+                    case "Fullscreen": CaptureFullScreen(); break;
+                    case "Scroll": StartOverlayCapture(CaptureMode.ScrollRegion); break;
+                    case "RecordMp4": StartOverlayCapture(CaptureMode.RecordMp4); break;
+                    case "RecordGif": StartOverlayCapture(CaptureMode.RecordGif); break;
+                    case "Ocr": StartOverlayCapture(CaptureMode.Ocr); break;
+                    case "Ruler": OpenRuler(); break;
+                    case "ColorPicker": OpenColorPicker(); break;
+                    case "OpenFile": OpenExternalFileDialog(); break;
+                }
+            },
+            ShowHub,
+            anchorScreenPx);
+        _quickMenu.Closed += (_, _) => _quickMenu = null;
+        _quickMenu.Show();
     }
 
     private void InitTrayIcon()
@@ -145,7 +230,9 @@ public sealed class AppController : IDisposable
     private void ShowThemedTrayMenu()
     {
         var menu = new System.Windows.Controls.ContextMenu();
+        menu.Items.Add(MakeTrayItem("Quick Screen Menu", _settings.GetHotkey("QuickMenu"), () => SummonQuickMenu(null)));
         menu.Items.Add(MakeTrayItem("Open ShotSense", null, ShowHub));
+        menu.Items.Add(MakeTrayItem("Open Image / File...", "Ctrl+O", OpenExternalFileDialog));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeTrayItem("Region Capture", _settings.GetHotkey("Region"), () => StartOverlayCapture(CaptureMode.Region)));
         menu.Items.Add(MakeTrayItem("Window Capture", _settings.GetHotkey("Window"), () => StartOverlayCapture(CaptureMode.Window)));
@@ -233,7 +320,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.3";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.4";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -291,6 +378,7 @@ public sealed class AppController : IDisposable
                 case 8: CaptureFullScreen(); break;
                 case 9: StartOverlayCapture(CaptureMode.RecordGif); break;
                 case 10: UnlockAllClickThroughPins(); break;
+                case 11: SummonQuickMenu(null); break;
             }
         }
         return 0;
@@ -313,8 +401,10 @@ public sealed class AppController : IDisposable
 
     public void ActivateHubFromExternalLaunch()
     {
+        if (DrainQueuedExternalFiles())
+            return;
+
         if (_hub is null) return;
-        _hub.RefreshRecoveryBanner();
         if (!_hub.IsVisible)
             _hub.Show();
         if (_hub.WindowState == WindowState.Minimized)
@@ -326,6 +416,91 @@ public sealed class AppController : IDisposable
         _hub.Activate();
         _hub.Focus();
         _hub.Topmost = prevTop;
+    }
+
+    public static void QueueExternalFileForRunningInstance(string filePath)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(OpenQueuePath)!);
+            File.AppendAllLines(OpenQueuePath, [Path.GetFullPath(filePath)]);
+        }
+        catch { }
+    }
+
+    private bool DrainQueuedExternalFiles()
+    {
+        try
+        {
+            if (!File.Exists(OpenQueuePath)) return false;
+            var lines = File.ReadAllLines(OpenQueuePath)
+                .Where(l => !string.IsNullOrWhiteSpace(l) && File.Exists(l.Trim()))
+                .Select(l => l.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            File.Delete(OpenQueuePath);
+            if (lines.Count == 0) return false;
+            foreach (var file in lines)
+                OpenExternalFile(file);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void OpenExternalFileDialog()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open Image or Video in ShotSense",
+            Multiselect = true,
+            Filter = "All Supported Media (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico;*.gif;*.mp4)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico;*.gif;*.mp4|Images (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico|Videos & GIF (*.mp4;*.gif)|*.mp4;*.gif|All Files (*.*)|*.*"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            foreach (var file in dlg.FileNames)
+                OpenExternalFile(file);
+        }
+    }
+
+    public void OpenExternalFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+        string full = Path.GetFullPath(path);
+        string ext = Path.GetExtension(full).ToLowerInvariant();
+        string kind = ext.TrimStart('.').ToUpperInvariant() switch
+        {
+            "JPEG" => "JPG",
+            "TIFF" => "TIF",
+            var k => k
+        };
+
+        if (SupportedImageExtensions.Contains(ext))
+        {
+            var bmp = LoadBitmapUnlocked(full);
+            if (bmp is null)
+            {
+                _toasts.Show("Could not open image", Path.GetFileName(full), ToastKind.Warning, durationMs: 3200);
+                return;
+            }
+            var thumb = MakeThumbnail(bmp, _settings.ActiveThumbnailProfile.DecodePixelWidth);
+            AddRecentEntry(full, kind, thumb);
+            OpenStudioEditor(FrameBitmapBridge.FromBitmapSource(bmp), null);
+            _toasts.Show("Opened in Studio", $"{Path.GetFileName(full)} · {bmp.PixelWidth}×{bmp.PixelHeight} px", ToastKind.Success, durationMs: 2400);
+            _hub?.SetStatus($"Opened {Path.GetFileName(full)} in Studio");
+        }
+        else if (ext == ".mp4")
+        {
+            AddRecentEntry(full, "MP4", null);
+            Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
+            _toasts.Show("Opened video", Path.GetFileName(full), ToastKind.Info, durationMs: 2200);
+        }
+        else
+        {
+            _toasts.Show("Unsupported file", $"{Path.GetFileName(full)} is not a supported image or MP4.", ToastKind.Warning, durationMs: 3000);
+        }
     }
 
     private void ShowHub() => ActivateHubFromExternalLaunch();
@@ -601,7 +776,8 @@ public sealed class AppController : IDisposable
                 var thumb = MakeThumbnailFromPath(savedPath);
                 string kind = Path.GetExtension(savedPath).TrimStart('.').ToUpperInvariant();
                 AddRecentEntry(savedPath, kind == "JPEG" ? "JPG" : kind, thumb);
-            });
+            },
+            OpenExternalFile);
         editor.Show();
         editor.Activate();
     }
@@ -674,7 +850,7 @@ public sealed class AppController : IDisposable
             int thumbWidth = _settings.ActiveThumbnailProfile.DecodePixelWidth;
             var files = new DirectoryInfo(_settings.SaveFolder)
                 .EnumerateFiles()
-                .Where(f => f.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp" or ".mp4" or ".gif")
+                .Where(f => f.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp" or ".webp" or ".ico" or ".mp4" or ".gif")
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .Take(12);
 
@@ -687,7 +863,7 @@ public sealed class AppController : IDisposable
                     "TIFF" => "TIF",
                     _ => rawExt
                 };
-                BitmapSource? thumb = kind is "PNG" or "JPG" or "TIF" or "BMP" ? MakeThumbnailFromPath(f.FullName, thumbWidth) : null;
+                BitmapSource? thumb = kind is "PNG" or "JPG" or "TIF" or "BMP" or "WEBP" or "ICO" ? MakeThumbnailFromPath(f.FullName, thumbWidth) : null;
                 _recent.Add(new RecentCaptureEntry(f.FullName, kind, f.LastWriteTime, thumb));
             }
             _hub?.RefreshRecentStrip(_recent);
@@ -708,7 +884,7 @@ public sealed class AppController : IDisposable
     {
         if (!File.Exists(path)) return;
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".png" or ".jpg" or ".jpeg" or ".tif" or ".tiff" or ".bmp")
+        if (SupportedImageExtensions.Contains(ext))
         {
             var bmp = LoadBitmapUnlocked(path);
             if (bmp is not null)
@@ -886,6 +1062,8 @@ public sealed class AppController : IDisposable
             _hotkeyHost.Dispose();
         }
         CloseAllPins();
+        _quickMenu?.Close();
+        _bubble?.Close();
         FinalizePendingDeletedFile();
         _toasts.Dispose();
         if (_trayIcon is not null)

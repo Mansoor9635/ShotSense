@@ -14,6 +14,7 @@ public sealed class AppSettings
     public bool AutoCopyToClipboard { get; set; } = true;
     public bool CopyAutoSaves { get; set; } = true;
     public bool ShowFloatingToolbar { get; set; } = true;
+    public bool ShowFloatingQuickBubble { get; set; } = true;
     public string DefaultImageFormat { get; set; } = "Png"; // Png | Tiff | Bmp (lossless) | Jpeg (lossy)
     public string ImageQualityPreset { get; set; } = QualityProfiles.DefaultImageId;
     public int JpegQuality { get; set; } = 100;
@@ -74,7 +75,8 @@ public sealed class AppSettings
         ["RecordGif"] = "Ctrl+Alt+Shift+G",
         ["ColorPicker"] = "Ctrl+Alt+Shift+C",
         ["Ruler"] = "Ctrl+Alt+Shift+M",
-        ["TogglePinClickThrough"] = "Ctrl+Alt+Shift+P"
+        ["TogglePinClickThrough"] = "Ctrl+Alt+Shift+P",
+        ["QuickMenu"] = "Ctrl+Alt+Shift+Q"
     };
 
     private static readonly Dictionary<string, string> LegacyDefaults = new(StringComparer.OrdinalIgnoreCase)

@@ -43,13 +43,17 @@ public partial class App : System.Windows.Application
         }
 
         bool startMinimized = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        var fileArgs = e.Args.Where(a => !a.StartsWith("--", StringComparison.OrdinalIgnoreCase) && File.Exists(a)).ToList();
 
         bool isNewInstance;
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out isNewInstance);
         if (!isNewInstance)
         {
-            // Signal the running tray instance to restore & focus its Hub window instead of showing an error dialog!
-            if (!startMinimized)
+            foreach (var f in fileArgs)
+                AppController.QueueExternalFileForRunningInstance(f);
+
+            // Signal the running tray instance to restore & focus its Hub window (or open queued files!)
+            if (!startMinimized || fileArgs.Count > 0)
             {
                 try
                 {
@@ -78,7 +82,9 @@ public partial class App : System.Windows.Application
         };
 
         _controller = new AppController();
-        _controller.Initialize(startMinimized);
+        _controller.Initialize(startMinimized || fileArgs.Count > 0);
+        foreach (var f in fileArgs)
+            _controller.OpenExternalFile(f);
 
         // Register zero-CPU OS wait handle so clicking the shortcut wakes the tray-minimized window instantly
         _showHubEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowHubEventName);
@@ -207,7 +213,7 @@ public partial class App : System.Windows.Application
                     }
                     idx++;
                 }
-                lines.Add($"UniqueHotkeysRegistered={okCount}/10");
+                lines.Add($"UniqueHotkeysRegistered={okCount}/{AppSettings.CreateDefaultHotkeys().Count}");
                 if (clashes.Count > 0)
                     lines.Add($"HotkeyClashes={string.Join(",", clashes)}");
             }

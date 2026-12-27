@@ -4,13 +4,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Media;
 using ShotSense.Core.Ocr;
+using ShotSense.Core.Physics;
 using ShotSense.Core.Settings;
 using ShotSense.Core.Updates;
 
@@ -35,7 +38,8 @@ public partial class MainHubWindow : Window
         ("RecordGif", "Record GIF"),
         ("ColorPicker", "Colour picker"),
         ("Ruler", "Ruler & caliper"),
-        ("TogglePinClickThrough", "Unlock pins")
+        ("TogglePinClickThrough", "Unlock pins"),
+        ("QuickMenu", "Quick screen menu")
     ];
 
     private readonly AppSettings _settings;
@@ -45,6 +49,9 @@ public partial class MainHubWindow : Window
     private readonly Action _triggerRuler;
     private readonly Action _triggerPicker;
     private readonly Action _restoreLastCapture;
+    private readonly Action _onOpenFile;
+    private readonly Action<string> _onOpenFilePath;
+    private readonly Action _onSummonQuickMenu;
     private readonly Func<Task<UpdateCheckResult>> _checkForUpdates;
     private readonly Func<UpdateReleaseInfo, IProgress<double>, Task> _downloadAndInstallUpdate;
     private readonly Action<string> _openRecent;
@@ -56,13 +63,10 @@ public partial class MainHubWindow : Window
     private readonly Action _onSettingsSaved;
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (Border Swatch, TextBox HexBox)> _colorEditors = new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _recoveryTimer;
     private readonly DispatcherTimer _deleteUndoTimer;
-    private DateTime? _activeRecoveryStamp;
-    private DateTime? _dismissedRecoveryStamp;
-    private DateTime _recoveryDeadlineUtc;
     private DateTime _deleteUndoDeadlineUtc;
     private const double UndoDurationMs = 5000.0;
+    private string _pendingThemeMode = "System";
     private UpdateReleaseInfo? _pendingUpdate;
     private bool _loadingUi;
 
@@ -74,6 +78,9 @@ public partial class MainHubWindow : Window
         Action triggerRuler,
         Action triggerPicker,
         Action restoreLastCapture,
+        Action onOpenFile,
+        Action<string> onOpenFilePath,
+        Action onSummonQuickMenu,
         Func<Task<UpdateCheckResult>> checkForUpdates,
         Func<UpdateReleaseInfo, IProgress<double>, Task> downloadAndInstallUpdate,
         Action<string> openRecent,
@@ -93,6 +100,9 @@ public partial class MainHubWindow : Window
         _triggerRuler = triggerRuler;
         _triggerPicker = triggerPicker;
         _restoreLastCapture = restoreLastCapture;
+        _onOpenFile = onOpenFile;
+        _onOpenFilePath = onOpenFilePath;
+        _onSummonQuickMenu = onSummonQuickMenu;
         _checkForUpdates = checkForUpdates;
         _downloadAndInstallUpdate = downloadAndInstallUpdate;
         _openRecent = openRecent;
@@ -103,9 +113,6 @@ public partial class MainHubWindow : Window
         _onFinalizeDeletedFile = onFinalizeDeletedFile;
         _onSettingsSaved = onSettingsSaved;
 
-        _recoveryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _recoveryTimer.Tick += OnRecoveryCountdownTick;
-
         _deleteUndoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _deleteUndoTimer.Tick += OnDeleteUndoCountdownTick;
 
@@ -115,77 +122,35 @@ public partial class MainHubWindow : Window
         LoadSettingsUi();
         HighlightActiveTab(isCapture: true);
         UpdateHeaderSubtitle();
-        RefreshRecoveryBanner();
 
-        foreach (var tile in new[] { TileRegion, TileWindow, TileFullscreen, TileScroll, TileRecordMp4, TileRecordGif, TileOcr, TileRuler, TilePicker })
-            SpringAnimator.Shared.AttachHoverSpring(tile, 1.022);
+        foreach (var tile in GetLauncherTiles())
+            Attach3DTileTilt(tile);
 
-        Loaded += (_, _) => WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
-        Closed += (_, _) =>
+        Loaded += (_, _) =>
         {
-            _recoveryTimer.Stop();
-            _deleteUndoTimer.Stop();
+            WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
+            StartHeroPrismAnimation();
+            PlayCaptureCascade();
         };
+        Closed += (_, _) => _deleteUndoTimer.Stop();
         ThemeService.ThemeChanged += () => Dispatcher.BeginInvoke(() =>
         {
             WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
             UpdateHeaderSubtitle();
+            HighlightThemeModeButtons();
+            HighlightActivePaletteChip();
             RefreshCustomColorEditorValues();
+            StartHeroPrismAnimation();
         });
     }
+
+    private Button[] GetLauncherTiles() =>
+        [TileRegion, TileWindow, TileFullscreen, TileScroll, TileRecordMp4, TileRecordGif, TileOcr, TileRuler, TilePicker];
 
     public void SetStatus(string text) => Dispatcher.BeginInvoke(() => FooterStatusText.Text = text);
 
-    public void RefreshRecoveryBanner()
-    {
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (CaptureRecoveryStore.TryLoadLast() is not { } rec)
-            {
-                _recoveryTimer.Stop();
-                RecoveryBanner.Visibility = Visibility.Collapsed;
-                _activeRecoveryStamp = null;
-                return;
-            }
-
-            if (_dismissedRecoveryStamp == rec.Meta.CapturedAtUtc)
-                return;
-
-            // Only restart the 5-second countdown if this is a newer capture snapshot
-            if (_activeRecoveryStamp != rec.Meta.CapturedAtUtc)
-            {
-                _activeRecoveryStamp = rec.Meta.CapturedAtUtc;
-                RecoveryText.Text = $"Recover last capture ({rec.Meta.Label} · {rec.Meta.CapturedAtUtc.ToLocalTime():HH:mm})";
-                _recoveryDeadlineUtc = DateTime.UtcNow.AddMilliseconds(UndoDurationMs);
-                RecoveryCountdownBar.Maximum = UndoDurationMs;
-                RecoveryCountdownBar.Value = UndoDurationMs;
-                RecoveryCountdownText.Text = "5s";
-                RecoveryBanner.Visibility = Visibility.Visible;
-                _recoveryTimer.Start();
-            }
-        });
-    }
-
-    private void OnRecoveryCountdownTick(object? sender, EventArgs e)
-    {
-        double remaining = (_recoveryDeadlineUtc - DateTime.UtcNow).TotalMilliseconds;
-        if (remaining <= 0)
-        {
-            DismissRecoveryBanner();
-            return;
-        }
-        RecoveryCountdownBar.Value = remaining;
-        RecoveryCountdownText.Text = $"{Math.Ceiling(remaining / 1000.0):0}s";
-    }
-
-    private void DismissRecoveryBanner()
-    {
-        _recoveryTimer.Stop();
-        _dismissedRecoveryStamp = _activeRecoveryStamp;
-        RecoveryBanner.Visibility = Visibility.Collapsed;
-    }
-
-    private void OnDismissRecoveryBannerClick(object sender, RoutedEventArgs e) => DismissRecoveryBanner();
+    // Restore banner intentionally appears ONLY after a file is deleted (never on routine captures/open).
+    public void RefreshRecoveryBanner() { }
 
     public void ShowDeleteUndoBanner(string fileName)
     {
@@ -323,7 +288,7 @@ public partial class MainHubWindow : Window
                 });
 
                 var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-                if (entry.Kind is "PNG" or "JPG" or "TIF" or "BMP")
+                if (entry.Kind is "PNG" or "JPG" or "TIF" or "BMP" or "WEBP" or "ICO")
                 {
                     actions.Children.Add(MakeMiniAction("Copy", () => _copyRecent(entry.FilePath)));
                     actions.Children.Add(MakeMiniAction("Pin", () => _pinRecent(entry.FilePath)));
@@ -428,6 +393,7 @@ public partial class MainHubWindow : Window
         {
             SaveFolderBox.Text = _settings.SaveFolder;
             ChkFloatingToolbar.IsChecked = _settings.ShowFloatingToolbar;
+            ChkQuickBubble.IsChecked = _settings.ShowFloatingQuickBubble;
             ChkCopyAutoSave.IsChecked = _settings.CopyAutoSaves;
             ChkAutoCopy.IsChecked = _settings.AutoCopyToClipboard;
             ChkExcludeUi.IsChecked = _settings.ExcludeOwnUiFromCapture;
@@ -437,7 +403,8 @@ public partial class MainHubWindow : Window
             ChkIncludeCursor.IsChecked = _settings.IncludeCursorInRecordings;
             ChkGifDither.IsChecked = _settings.EnableGifDithering;
 
-            SelectComboText(ThemeBox, _settings.ThemeMode);
+            _pendingThemeMode = _settings.ThemeMode;
+            HighlightThemeModeButtons();
             SelectComboText(GlassModeBox, _settings.GlassMode);
             SelectComboText(MotionModeBox, _settings.MotionMode);
             SelectComboText(DelayBox, _settings.CaptureDelaySeconds.ToString());
@@ -461,7 +428,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.3"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.4"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -820,31 +787,199 @@ public partial class MainHubWindow : Window
         PersistPaletteSettings("Reset to Midnight Teal");
     }
 
-    private void OnAppearancePreviewChanged(object sender, SelectionChangedEventArgs e)
+    private void StartHeroPrismAnimation()
     {
-        if (_loadingUi) return;
-        if ((ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() is { } mode)
+        if (MotionPolicy.ShouldReduceMotion)
         {
-            _settings.ThemeMode = mode;
-            ThemeService.Apply(_settings);
-            RefreshCustomColorEditorValues();
-            PersistPaletteSettings($"Saved theme mode ({mode})");
+            HeroPrismRotateY.BeginAnimation(AxisAngleRotation3D.AngleProperty, null);
+            HeroPrismRotateX.BeginAnimation(AxisAngleRotation3D.AngleProperty, null);
+            HeroPrismRotateY.Angle = 32;
+            HeroPrismRotateX.Angle = 18;
+            return;
+        }
+
+        var rotY = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(14)) { RepeatBehavior = RepeatBehavior.Forever };
+        var rotX = new DoubleAnimation(14, 28, TimeSpan.FromSeconds(4.5)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        HeroPrismRotateY.BeginAnimation(AxisAngleRotation3D.AngleProperty, rotY);
+        HeroPrismRotateX.BeginAnimation(AxisAngleRotation3D.AngleProperty, rotX);
+    }
+
+    private void Attach3DTileTilt(Button tile)
+    {
+        var scale = new ScaleTransform(1, 1);
+        var skew = new SkewTransform(0, 0);
+        var shift = new TranslateTransform(0, 0);
+        var tg = new TransformGroup();
+        tg.Children.Add(scale);
+        tg.Children.Add(skew);
+        tg.Children.Add(shift);
+        tile.RenderTransform = tg;
+        tile.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+
+        tile.MouseMove += (_, e) =>
+        {
+            if (MotionPolicy.ShouldReduceMotion) return;
+            var pos = e.GetPosition(tile);
+            double nx = (pos.X / Math.Max(1, tile.ActualWidth)) * 2.0 - 1.0;  // -1..1
+            double ny = (pos.Y / Math.Max(1, tile.ActualHeight)) * 2.0 - 1.0; // -1..1
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.032, TimeSpan.FromMilliseconds(140)));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.032, TimeSpan.FromMilliseconds(140)));
+            skew.BeginAnimation(SkewTransform.AngleXProperty, new DoubleAnimation(-ny * 2.4, TimeSpan.FromMilliseconds(140)));
+            skew.BeginAnimation(SkewTransform.AngleYProperty, new DoubleAnimation(nx * 2.0, TimeSpan.FromMilliseconds(140)));
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-2.5, TimeSpan.FromMilliseconds(140)));
+        };
+        tile.MouseLeave += (_, _) =>
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            skew.BeginAnimation(SkewTransform.AngleXProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            skew.BeginAnimation(SkewTransform.AngleYProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        };
+    }
+
+    private void PlayCaptureCascade()
+    {
+        if (MotionPolicy.ShouldReduceMotion) return;
+        var tiles = GetLauncherTiles();
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            var tile = tiles[i];
+            var delay = TimeSpan.FromMilliseconds(28 * i);
+            tile.Opacity = 0;
+            tile.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240))
+            {
+                BeginTime = delay,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            if (tile.RenderTransform is TransformGroup tg && tg.Children.Count > 2 && tg.Children[2] is TranslateTransform tt)
+            {
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(280))
+                {
+                    BeginTime = delay,
+                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
+                });
+            }
         }
     }
+
+    private void HighlightThemeModeButtons()
+    {
+        if (BtnThemeSystem is null || BtnThemeLight is null || BtnThemeDark is null) return;
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var surface = (System.Windows.Media.Brush)FindResource("Brush.Surface");
+        var border = (System.Windows.Media.Brush)FindResource("Brush.Border");
+        var pri = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+
+        foreach (var btn in new[] { BtnThemeSystem, BtnThemeLight, BtnThemeDark })
+        {
+            bool active = string.Equals(btn.Tag as string, _pendingThemeMode, StringComparison.OrdinalIgnoreCase);
+            btn.Background = active ? accentTint : surface;
+            btn.BorderBrush = active ? accent : border;
+            btn.BorderThickness = new Thickness(active ? 2 : 1);
+            if (btn.Content is StackPanel sp)
+            {
+                foreach (var tb in sp.Children.OfType<TextBlock>())
+                    tb.Foreground = active ? accent : pri;
+            }
+        }
+    }
+
+    private void HighlightActivePaletteChip()
+    {
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var border = (System.Windows.Media.Brush)FindResource("Brush.Border");
+        foreach (var btn in PaletteSwatchesStrip.Children.OfType<Button>())
+        {
+            bool active = string.Equals(btn.Tag as string, _settings.ColorPalettePreset, StringComparison.OrdinalIgnoreCase);
+            btn.BorderBrush = active ? accent : border;
+            btn.BorderThickness = new Thickness(active ? 2 : 1);
+        }
+    }
+
+    private void OnThemeModePillClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string mode) return;
+        _pendingThemeMode = mode;
+        HighlightThemeModeButtons();
+        ApplyThemeSelection(mode);
+    }
+
+    private void OnApplyThemeClick(object sender, RoutedEventArgs e)
+    {
+        ApplyThemeSelection(_pendingThemeMode);
+        SpringAnimator.Shared.SpringPopIn(BtnApplyTheme, 0.9, 0, 0, SpringConfig.Snappy);
+    }
+
+    private void ApplyThemeSelection(string mode)
+    {
+        _settings.ThemeMode = mode;
+        bool wantDark = string.Equals(mode, "Dark", StringComparison.OrdinalIgnoreCase)
+            ? true
+            : string.Equals(mode, "Light", StringComparison.OrdinalIgnoreCase)
+                ? false
+                : ThemeService.SystemPrefersDark;
+
+        string note = $"Applied {mode} theme";
+        // Crucial fix: when user is in "Custom" mode and switches Light <-> Dark polarity,
+        // transpose neutral surfaces/text to the requested polarity while KEEPING their chosen Accent colour!
+        if (string.Equals(_settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
+        {
+            bool customIsDark = ColorPalettePresets.IsDarkColor(_settings.CustomPalette.Window);
+            if (customIsDark != wantDark)
+            {
+                var def = ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId);
+                var basePal = (wantDark ? def.Dark : def.Light).Clone();
+                basePal.Accent = _settings.CustomPalette.Accent;
+                basePal.Success = _settings.CustomPalette.Success;
+                basePal.Warning = _settings.CustomPalette.Warning;
+                basePal.Danger = _settings.CustomPalette.Danger;
+                _settings.CustomPalette = basePal;
+                note = $"Applied {mode} theme (kept custom accent)";
+            }
+        }
+
+        ThemeService.Apply(_settings);
+        HighlightThemeModeButtons();
+        HighlightActivePaletteChip();
+        RefreshCustomColorEditorValues();
+        PersistPaletteSettings(note);
+    }
+
+    private void OnAppearancePreviewChanged(object sender, SelectionChangedEventArgs e) { }
 
     private void HighlightActiveTab(bool isCapture)
     {
         CaptureTabView.Visibility = isCapture ? Visibility.Visible : Visibility.Collapsed;
         SettingsTabView.Visibility = isCapture ? Visibility.Collapsed : Visibility.Visible;
 
-        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        double targetX = isCapture ? 0 : 78;
+        if (MotionPolicy.ShouldReduceMotion)
+            TabIndicatorTransform.X = targetX;
+        else
+            TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220))
+                {
+                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.18 }
+                });
+
         var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
         var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
 
-        TabCaptureBtn.Background = isCapture ? accent : System.Windows.Media.Brushes.Transparent;
-        TabSettingsBtn.Background = !isCapture ? accent : System.Windows.Media.Brushes.Transparent;
+        TabCaptureBtn.Background = System.Windows.Media.Brushes.Transparent;
+        TabSettingsBtn.Background = System.Windows.Media.Brushes.Transparent;
         if (TabCaptureBtn.Content is TextBlock cTb) cTb.Foreground = isCapture ? onAccent : primary;
         if (TabSettingsBtn.Content is TextBlock sTb) sTb.Foreground = !isCapture ? onAccent : primary;
+
+        if (isCapture) PlayCaptureCascade();
+        else
+        {
+            HighlightThemeModeButtons();
+            HighlightActivePaletteChip();
+            RefreshCustomColorEditorValues();
+        }
     }
 
     private void OnShowCaptureTab(object sender, RoutedEventArgs e) => HighlightActiveTab(true);
@@ -859,10 +994,46 @@ public partial class MainHubWindow : Window
     private void OnOcrClick(object sender, RoutedEventArgs e) => _triggerCapture(CaptureMode.Ocr);
     private void OnRulerClick(object sender, RoutedEventArgs e) => _triggerRuler();
     private void OnPickerClick(object sender, RoutedEventArgs e) => _triggerPicker();
-    private void OnRestoreLastCaptureClick(object sender, RoutedEventArgs e)
+    private void OnOpenFileClick(object sender, RoutedEventArgs e) => _onOpenFile();
+    private void OnSummonQuickMenuClick(object sender, RoutedEventArgs e) => _onSummonQuickMenu();
+
+    private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        DismissRecoveryBanner();
-        _restoreLastCapture();
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.O)
+        {
+            e.Handled = true;
+            _onOpenFile();
+        }
+    }
+
+    private void OnWindowDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            e.Effects = System.Windows.DragDropEffects.Copy;
+            DropOverlay.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private void OnWindowDragLeave(object sender, System.Windows.DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnWindowDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) &&
+            e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var file in files)
+                _onOpenFilePath(file);
+        }
     }
 
     private void OnOpenFolderClick(object sender, RoutedEventArgs e)
@@ -895,7 +1066,7 @@ public partial class MainHubWindow : Window
         if (!string.IsNullOrWhiteSpace(SaveFolderBox.Text))
             _settings.SaveFolder = SaveFolderBox.Text.Trim();
 
-        _settings.ThemeMode = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
+        _settings.ThemeMode = _pendingThemeMode;
         _settings.ColorPalettePreset = (PalettePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? ColorPalettePresets.DefaultPresetId;
         foreach (var (role, (_, hexBox)) in _colorEditors)
         {
@@ -939,6 +1110,7 @@ public partial class MainHubWindow : Window
         _settings.DefaultBlurRadius = redactProfile.DefaultRadius;
 
         _settings.ShowFloatingToolbar = ChkFloatingToolbar.IsChecked == true;
+        _settings.ShowFloatingQuickBubble = ChkQuickBubble.IsChecked == true;
         _settings.CopyAutoSaves = ChkCopyAutoSave.IsChecked == true;
         _settings.AutoCopyToClipboard = ChkAutoCopy.IsChecked == true;
         _settings.ExcludeOwnUiFromCapture = ChkExcludeUi.IsChecked == true;
