@@ -19,6 +19,8 @@ public sealed class AppSettings
     public double? QuickBubbleY { get; set; }
     public string FileNamePrefix { get; set; } = "Shot";
     public string ColorPickerCopyFormat { get; set; } = "HEX"; // HEX | RGB | HSL | HSV
+    public string LastCaptureMode { get; set; } = "Region"; // Region | Window | Fullscreen | ScrollRegion
+    public string LibraryViewMode { get; set; } = "Grid";   // Grid | List
     public List<string> OpenedExternalFiles { get; set; } = [];
     public string DefaultImageFormat { get; set; } = "Png"; // Png | Tiff | Bmp (lossless) | Jpeg (lossy)
     public string GlobalQualityProfileId { get; set; } = QualityProfiles.DefaultGlobalId; // MaxFidelity | Balanced | Compact | Custom
@@ -201,6 +203,12 @@ public sealed class AppSettings
             "HSV" => "HSV",
             _ => "HEX"
         };
+        LastCaptureMode = LastCaptureMode switch
+        {
+            "Window" or "Fullscreen" or "ScrollRegion" => LastCaptureMode,
+            _ => "Region"
+        };
+        LibraryViewMode = string.Equals(LibraryViewMode, "List", StringComparison.OrdinalIgnoreCase) ? "List" : "Grid";
         FileNamePrefix = SanitizeFileNamePrefix(FileNamePrefix);
         OpenedExternalFiles ??= [];
         RecentColors ??= ["#0F766E", "#14B8A6", "#F43F5E", "#22C55E", "#F59E0B", "#0F172A"];

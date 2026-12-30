@@ -36,9 +36,12 @@
                            VerticalAlignment="Center" TextWrapping="Wrap" />
             </Grid>
 
-            <TextBlock x:Name="MessageText" FontSize="12.5" LineHeight="19"
+            <TextBlock x:Name="MessageText" FontSize="13" LineHeight="19"
                        Foreground="{DynamicResource Brush.TextSecondary}"
-                       TextWrapping="Wrap" Margin="44,0,0,18" />
+                       TextWrapping="Wrap" Margin="44,0,0,14" />
+
+            <TextBox x:Name="InputBox" Visibility="Collapsed" Style="{StaticResource StudioTextBox}"
+                     FontSize="13" Margin="44,0,0,16" Padding="10,7" />
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="BtnCancel" Style="{StaticResource GhostButton}" Visibility="Collapsed"

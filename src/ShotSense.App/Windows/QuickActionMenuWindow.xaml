@@ -12,23 +12,27 @@
         KeyDown="OnWindowKeyDown"
         Deactivated="OnWindowDeactivated">
     <Window.Resources>
-        <Style x:Key="QuickHeroTile" TargetType="Button">
+        <Style x:Key="QmSectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="9.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+            <Setter Property="Margin" Value="8,2,0,5" />
+        </Style>
+
+        <Style x:Key="QmTile" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="18"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                                CornerRadius="12" Padding="4,8" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsPressed" Value="True">
@@ -40,38 +44,45 @@
             </Setter>
         </Style>
 
-        <Style x:Key="QuickListRow" TargetType="Button">
+        <Style x:Key="QmCompactItem" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Padding" Value="8,0,8,0" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="10,0" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfacePressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <Style x:Key="QuickFooterButton" TargetType="Button">
+        <Style x:Key="QmFooterBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="7,3" />
+            <Setter Property="Padding" Value="8,4" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -86,85 +97,60 @@
         </Style>
     </Window.Resources>
 
-    <!-- Generous transparent shadow margin so WPF shadow never clips to a square edge -->
+    <!-- Generous transparent shadow margin avoids any rectangular edge clipping -->
     <Grid Margin="22" Background="Transparent">
-        <Grid x:Name="MenuShell" Width="264" RenderTransformOrigin="0.5,0.5">
-            <!-- Dedicated shadow + surface layer keeps child text razor-sharp ClearType -->
+        <Grid x:Name="MenuShell" Width="288" RenderTransformOrigin="0.5,0.5">
             <Border Background="{DynamicResource Brush.PopupBg}"
                     BorderBrush="{DynamicResource Brush.GlassEdge}"
                     BorderThickness="1"
-                    CornerRadius="26"
+                    CornerRadius="20"
                     SnapsToDevicePixels="True">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.30" Color="Black" />
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Opacity="0.32" Color="Black" />
                 </Border.Effect>
             </Border>
 
-            <!-- Soft top hairline specular sheen scales with transparency (zero film at 100% transparent) -->
-            <Border Margin="1" CornerRadius="25,25,0,0" IsHitTestVisible="False" VerticalAlignment="Top" Height="46"
+            <Border Margin="1" CornerRadius="19,19,0,0" IsHitTestVisible="False" VerticalAlignment="Top" Height="42"
                     Background="{DynamicResource Brush.GlassSheen}" />
 
-            <!-- Minimal Floating Content -->
-            <StackPanel Margin="8,8,8,7">
-                <!-- Quick Capture Hero Strip (4 compact pills) -->
-                <UniformGrid x:Name="HeroStrip" Columns="4" Margin="0,0,0,6" />
-
-                <!-- Hairline separator -->
-                <Border Height="1" Margin="8,0,8,5" Background="{DynamicResource Brush.BorderSubtle}" />
-
-                <!-- Dynamic Action List with spring-driven sliding highlight pill -->
-                <Grid x:Name="ListHost" Background="Transparent" MouseLeave="OnListMouseLeave">
-                    <Border x:Name="ActiveHighlightPill"
-                            Height="34"
-                            CornerRadius="17"
-                            VerticalAlignment="Top"
-                            HorizontalAlignment="Stretch"
-                            Background="{DynamicResource Brush.SurfaceHover}"
-                            BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                            BorderThickness="1"
-                            Opacity="0"
-                            IsHitTestVisible="False">
-                        <Border.RenderTransform>
-                            <TranslateTransform x:Name="HighlightPillTransform" Y="0" />
-                        </Border.RenderTransform>
+            <StackPanel Margin="10,10,10,8">
+                <!-- Minimal Optical Header -->
+                <Grid Margin="6,0,6,8">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                        <TextBlock Text="ShotSense" FontFamily="{StaticResource Font.Display}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Border Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="5" Padding="6,1" HorizontalAlignment="Right">
+                        <TextBlock Text="Esc" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" />
                     </Border>
-                    <StackPanel x:Name="ActionsList" />
                 </Grid>
 
-                <!-- Ultra-minimal dynamic footer -->
-                <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
-                        Margin="6,6,6,0" Padding="2,6,0,1">
+                <!-- 1. CAPTURE GROUP -->
+                <TextBlock Text="CAPTURE" Style="{StaticResource QmSectionLabel}" />
+                <UniformGrid x:Name="HeroStrip" Columns="4" Margin="0,0,0,10" />
+
+                <!-- 2. RECORD GROUP (Dedicated semantic Recording accent) -->
+                <TextBlock Text="RECORD" Style="{StaticResource QmSectionLabel}" />
+                <UniformGrid x:Name="RecordStrip" Columns="2" Margin="0,0,-4,10" />
+
+                <!-- 3. UTILITIES GROUP (Clean 2x2 readable grid — zero cramped key circles!) -->
+                <TextBlock Text="UTILITIES" Style="{StaticResource QmSectionLabel}" />
+                <UniformGrid x:Name="UtilitiesGrid" Columns="2" Margin="0,0,-4,6" />
+
+                <!-- Minimal Dynamic Footer -->
+                <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Margin="4,4,4,0" Padding="4,7,0,1">
                     <Grid>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
-                            <Ellipse x:Name="StatusDot" Width="5.5" Height="5.5"
-                                     Fill="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="DynamicHintText"
-                                       Text="ShotSense · Esc"
-                                       FontSize="10"
-                                       Foreground="{DynamicResource Brush.TextMuted}"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
+                        <TextBlock x:Name="DynamicHintText" Text="Ready" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,115,0" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Style="{StaticResource QuickFooterButton}"
-                                    Margin="0,0,2,0"
-                                    ToolTip="Open Settings"
-                                    AutomationProperties.Name="Open ShotSense Settings"
-                                    Click="OnOpenSettingsClick">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource Glyph.Settings}" FontFamily="{StaticResource Font.Icons}"
-                                               FontSize="10.5" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Settings" FontSize="10.5" FontWeight="Medium" VerticalAlignment="Center" />
-                                </StackPanel>
+                            <Button Style="{StaticResource QmFooterBtn}" Margin="0,0,2,0" ToolTip="Settings"
+                                    AutomationProperties.Name="Open Settings" Click="OnOpenSettingsClick">
+                                <TextBlock Text="Settings" FontSize="11" FontWeight="Medium" />
                             </Button>
-                            <Button Style="{StaticResource QuickFooterButton}"
-                                    ToolTip="Open ShotSense Home (H)"
-                                    AutomationProperties.Name="Open ShotSense Home"
-                                    Click="OnOpenHubClick">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource Glyph.Home}" FontFamily="{StaticResource Font.Icons}"
-                                               FontSize="10.5" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Home" FontSize="10.5" FontWeight="Medium" VerticalAlignment="Center" />
-                                </StackPanel>
+                            <Button Style="{StaticResource QmFooterBtn}" ToolTip="Open ShotSense (H)"
+                                    AutomationProperties.Name="Open ShotSense" Click="OnOpenHubClick">
+                                <TextBlock Text="Home" FontSize="11" FontWeight="Medium" />
                             </Button>
                         </StackPanel>
                     </Grid>

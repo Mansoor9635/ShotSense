@@ -626,6 +626,8 @@ public partial class AnnotationEditorWindow : Window
     {
         BtnUndo.IsEnabled = EditorCanvas.CanUndo;
         BtnRedo.IsEnabled = EditorCanvas.CanRedo;
+        if (UnsavedDot is not null)
+            UnsavedDot.Visibility = !_exportedOrSaved && EditorCanvas.IsDirty ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnCanvasMouseWheel(object sender, MouseWheelEventArgs e)

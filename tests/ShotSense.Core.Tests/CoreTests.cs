@@ -739,8 +739,8 @@ public class OcrAndSettingsTests
     public void ColorPalettePresets_AllBuiltInAreValidAndHighContrast()
     {
         Assert.Equal("MidnightTeal", ColorPalettePresets.DefaultPresetId);
-        Assert.Equal("#14B8A6", ColorPalettePresets.GetPreset("MidnightTeal").Dark.Accent);
-        Assert.Equal("#0F766E", ColorPalettePresets.GetPreset("MidnightTeal").Light.Accent);
+        Assert.Equal("#10B981", ColorPalettePresets.GetPreset("MidnightTeal").Dark.Accent);
+        Assert.Equal("#05805D", ColorPalettePresets.GetPreset("MidnightTeal").Light.Accent);
 
         foreach (var preset in ColorPalettePresets.BuiltIn)
         {
@@ -1172,5 +1172,67 @@ public class OcrAndSettingsTests
         double failRatio = new ColorInfo(0x77, 0x77, 0x77).ContrastRatio(new ColorInfo(0xFF, 0xFF, 0xFF));
         Assert.True(passRatio >= 4.5, $"Expected #767676/#FFFFFF >= 4.5, got {passRatio:F4}");
         Assert.True(failRatio < 4.5, $"Expected #777777/#FFFFFF < 4.5, got {failRatio:F4}");
+    }
+
+    [Fact]
+    public void ColorPalettePresets_SuggestAccessibleForeground_FixesLowContrast()
+    {
+        string? fixedDark = ColorPalettePresets.SuggestAccessibleForeground("#525866", "#101215", 4.5);
+        Assert.NotNull(fixedDark);
+        Assert.True(ColorPalettePresets.ContrastRatio(fixedDark!, "#101215") >= 4.5);
+
+        string? fixedLight = ColorPalettePresets.SuggestAccessibleForeground("#A0A8B4", "#FFFFFF", 4.5);
+        Assert.NotNull(fixedLight);
+        Assert.True(ColorPalettePresets.ContrastRatio(fixedLight!, "#FFFFFF") >= 4.5);
+    }
+
+    [Fact]
+    public void MediaLibraryHelper_ReadDimensionsAndSafeRenameWorkCleanly()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shotsense_lib_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // Minimal valid GIF header (640 x 360)
+            string gifPath = Path.Combine(dir, "sample.gif");
+            byte[] gifHdr = [(byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 0x80, 0x02, 0x68, 0x01, 0, 0, 0];
+            File.WriteAllBytes(gifPath, gifHdr);
+            var dims = MediaLibraryHelper.ReadImageDimensions(gifPath);
+            Assert.Equal((640, 360), dims);
+
+            // Safe rename preserves extension & rejects empty/collision
+            Assert.True(MediaLibraryHelper.TryRenameFile(gifPath, "renamed_clip", out string newPath, out var err));
+            Assert.Null(err);
+            Assert.Equal("renamed_clip.gif", Path.GetFileName(newPath));
+            Assert.True(File.Exists(newPath));
+            Assert.False(MediaLibraryHelper.TryRenameFile(newPath, "   ", out _, out _));
+
+            // Collision check
+            string other = Path.Combine(dir, "existing.gif");
+            File.WriteAllBytes(other, gifHdr);
+            Assert.False(MediaLibraryHelper.TryRenameFile(newPath, "existing", out _, out _));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AppSettings_LastCaptureModeAndLibraryViewModePersist()
+    {
+        string tempJson = Path.Combine(Path.GetTempPath(), $"shotsense_modes_{Guid.NewGuid():N}.json");
+        try
+        {
+            var s = new AppSettings { LastCaptureMode = "Window", LibraryViewMode = "List" };
+            s.Save(tempJson);
+            var r = AppSettings.Load(tempJson);
+            Assert.Equal("Window", r.LastCaptureMode);
+            Assert.Equal("List", r.LibraryViewMode);
+        }
+        finally
+        {
+            if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
     }
 }

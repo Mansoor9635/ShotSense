@@ -22,10 +22,16 @@ public static class MotionPolicy
         }
     }
 
-    public static TimeSpan FastDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(150);
-    public static TimeSpan StandardDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200);
-    public static TimeSpan EnterDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(220);
-    public static TimeSpan ConfirmDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(240);
+    public static TimeSpan ImmediateDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(90);
+    public static TimeSpan HoverDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(120);
+    public static TimeSpan SelectionDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(150);
+    public static TimeSpan PanelDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(190);
+    public static TimeSpan NavDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(210);
+    public static TimeSpan DialogDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200);
+    public static TimeSpan FastDuration => SelectionDuration;
+    public static TimeSpan StandardDuration => PanelDuration;
+    public static TimeSpan EnterDuration => NavDuration;
+    public static TimeSpan ConfirmDuration => DialogDuration;
 
     public static void SyncFromSettings(AppSettings settings)
     {

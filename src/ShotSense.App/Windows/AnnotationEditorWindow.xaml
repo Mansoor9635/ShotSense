@@ -36,8 +36,11 @@
                     <TextBlock Text="ShotSense Studio" FontFamily="{StaticResource Font.Display}"
                                FontSize="{StaticResource Type.Subtitle}" FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                    <Ellipse x:Name="UnsavedDot" Width="7" Height="7" Fill="{DynamicResource Brush.Warning}"
+                             Visibility="Collapsed" Margin="7,0,0,0" VerticalAlignment="Center"
+                             ToolTip="Unsaved edits" />
                     <TextBlock x:Name="ImageMetaText" FontFamily="{StaticResource Font.Mono}" FontSize="11"
-                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextMuted}"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextSecondary}"
                                Margin="12,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
 
@@ -101,7 +104,10 @@
                                 <ScaleTransform x:Name="ZoomTransform" ScaleX="1" ScaleY="1" />
                             </Border.LayoutTransform>
                             <Border x:Name="ImageClipBorder" CornerRadius="0" ClipToBounds="True"
-                                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
+                                    BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.28" Color="Black" />
+                                </Border.Effect>
                                 <Canvas x:Name="CanvasHost">
                                     <rendering:AnnotationCanvasControl x:Name="EditorCanvas" />
                                     <Rectangle x:Name="PendingCropRectVisual" Visibility="Collapsed" IsHitTestVisible="False"

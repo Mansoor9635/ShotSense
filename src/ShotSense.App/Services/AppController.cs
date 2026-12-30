@@ -329,7 +329,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.2.0";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.3.0";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);

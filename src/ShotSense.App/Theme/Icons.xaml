@@ -78,5 +78,9 @@
     <sys:String x:Key="Glyph.Accessibility">&#xE776;</sys:String><!-- EaseOfAccess -->
     <sys:String x:Key="Glyph.HardDrive">&#xEDA2;</sys:String>    <!-- Storage -->
     <sys:String x:Key="Glyph.Sparkle">&#xE734;</sys:String>      <!-- Favorite / Quality -->
+    <sys:String x:Key="Glyph.GridView">&#xF0E2;</sys:String>     <!-- Grid view -->
+    <sys:String x:Key="Glyph.ListView">&#xE8FD;</sys:String>     <!-- List view -->
+    <sys:String x:Key="Glyph.Rename">&#xE8AC;</sys:String>       <!-- Rename -->
+    <sys:String x:Key="Glyph.Magic">&#xE790;</sys:String>        <!-- Auto-fix / Suggest -->
 
 </ResourceDictionary>

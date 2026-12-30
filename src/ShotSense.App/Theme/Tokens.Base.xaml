@@ -9,13 +9,13 @@
     <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, Segoe UI Variable Text</FontFamily>
     <FontFamily x:Key="Font.Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-    <!-- Type Scale -->
-    <sys:Double x:Key="Type.TitleLarge">20</sys:Double>
-    <sys:Double x:Key="Type.Title">15</sys:Double>
-    <sys:Double x:Key="Type.Subtitle">13.5</sys:Double>
-    <sys:Double x:Key="Type.Body">12.5</sys:Double>
-    <sys:Double x:Key="Type.Caption">11.5</sys:Double>
-    <sys:Double x:Key="Type.Micro">10.5</sys:Double>
+    <!-- Type Scale (lifted for effortless desktop readability) -->
+    <sys:Double x:Key="Type.TitleLarge">22</sys:Double>
+    <sys:Double x:Key="Type.Title">16</sys:Double>
+    <sys:Double x:Key="Type.Subtitle">14</sys:Double>
+    <sys:Double x:Key="Type.Body">13</sys:Double>
+    <sys:Double x:Key="Type.Caption">12</sys:Double>
+    <sys:Double x:Key="Type.Micro">11</sys:Double>
 
     <!-- Strict 4px Spacing Grid -->
     <sys:Double x:Key="Space.1">4</sys:Double>
@@ -48,11 +48,17 @@
     <sys:Double x:Key="Size.IconBtnCompact">28</sys:Double>
     <sys:Double x:Key="Size.TitleBar">44</sys:Double>
 
-    <!-- Motion Durations & Spring Tokens (140-260ms precision targets) -->
+    <!-- Motion Durations & Spring Tokens (refined product timing scale) -->
+    <sys:Double x:Key="Motion.ImmediateMs">90</sys:Double>
+    <sys:Double x:Key="Motion.HoverMs">120</sys:Double>
+    <sys:Double x:Key="Motion.SelectionMs">150</sys:Double>
+    <sys:Double x:Key="Motion.PanelMs">190</sys:Double>
+    <sys:Double x:Key="Motion.NavMs">210</sys:Double>
+    <sys:Double x:Key="Motion.DialogMs">200</sys:Double>
     <sys:Double x:Key="Motion.FastMs">150</sys:Double>
     <sys:Double x:Key="Motion.StandardMs">200</sys:Double>
-    <sys:Double x:Key="Motion.EnterMs">220</sys:Double>
-    <sys:Double x:Key="Motion.ConfirmMs">240</sys:Double>
+    <sys:Double x:Key="Motion.EnterMs">210</sys:Double>
+    <sys:Double x:Key="Motion.ConfirmMs">220</sys:Double>
     <sys:Double x:Key="Motion.SpringStiffness">340</sys:Double>
     <sys:Double x:Key="Motion.SpringDamping">28</sys:Double>
 

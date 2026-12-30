@@ -97,13 +97,17 @@ public static class ThemeService
         double opacityFactor = 1.0 - transparency;
         byte glassAlpha = (byte)Math.Round(255.0 * opacityFactor);
 
-        string surfaceHover = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.08 : 0.06);
-        string surfacePressed = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.14 : 0.11);
-        string elevated = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.04 : 0.0);
-        string borderStrong = ColorPalettePresets.BlendHex(p.Border, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.18 : 0.18);
-        string accentHover = ColorPalettePresets.BlendHex(p.Accent, isDark ? "#FFFFFF" : "#000000", 0.14);
-        string accentPressed = ColorPalettePresets.BlendHex(p.Accent, "#000000", isDark ? 0.18 : 0.22);
-        string textOnAccent = ColorPalettePresets.PickReadableTextOn(p.Accent);
+        var surfaceHover = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.08 : 0.05);
+        var surfacePressed = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.14 : 0.10);
+        var surfaceSubtle = ColorPalettePresets.BlendHex(p.Window, p.Surface, 0.55);
+        var surfaceSelected = ColorPalettePresets.BlendHex(p.Surface, p.Accent, isDark ? 0.14 : 0.10);
+        var elevated = ColorPalettePresets.BlendHex(p.Surface, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.04 : 0.0);
+        var borderStrong = ColorPalettePresets.BlendHex(p.Border, isDark ? "#FFFFFF" : "#0F172A", isDark ? 0.18 : 0.18);
+        var accentHover = ColorPalettePresets.BlendHex(p.Accent, isDark ? "#FFFFFF" : "#000000", 0.14);
+        var accentPressed = ColorPalettePresets.BlendHex(p.Accent, "#000000", isDark ? 0.18 : 0.22);
+        var textOnAccent = ColorPalettePresets.PickReadableTextOn(p.Accent);
+        var recHex = isDark ? "#EF4444" : "#C81E1E";
+        var recHoverHex = ColorPalettePresets.BlendHex(recHex, isDark ? "#FFFFFF" : "#000000", 0.12);
 
         var canvas = Parse(p.Canvas);
         var window = Parse(p.Window);
@@ -156,8 +160,10 @@ public static class ThemeService
         Set("Window", window);
         Set("WindowMica", windowMica);
         Set("Surface", surface);
+        Set("SurfaceSubtle", Parse(surfaceSubtle));
         Set("SurfaceHover", hover);
         Set("SurfacePressed", pressed);
+        Set("SurfaceSelected", Parse(surfaceSelected));
         Set("Elevated", elev);
         Set("GlassTint", glassTint);
         Set("GlassTintSolid", glassSolid);
@@ -183,6 +189,11 @@ public static class ThemeService
         Set("AccentHover", accHov);
         Set("AccentPressed", accPrs);
         Set("AccentTint", accTint);
+        var recCol = Parse(recHex);
+        Set("Recording", recCol);
+        Set("RecordingHover", Parse(recHoverHex));
+        Set("RecordingTint", WithAlpha(recCol, isDark ? (byte)0x24 : (byte)0x18));
+        Set("TextOnRecording", Colors.White);
         Set("Danger", danger);
         Set("DangerTint", dangerTint);
         Set("Success", success);

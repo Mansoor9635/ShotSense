@@ -307,7 +307,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.2.0", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.3.0", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -332,11 +332,16 @@ public partial class App : System.Windows.Application
             PumpFrames(360);
             SnapWindow(hub, Path.Combine(outDir, "01c_hub_library_dark.png"));
 
-            // 1d. Tools destination + Interactive WCAG Contrast Inspector
+            // 1d. Tools destination + Interactive WCAG Contrast Inspector (also test low-contrast Suggest Fix banner!)
             var tabToolsBtn = (System.Windows.Controls.Button)hub.FindName("TabToolsBtn");
             tabToolsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpFrames(320);
             SnapWindow(hub, Path.Combine(outDir, "01d_hub_tools_contrast.png"));
+            var fgBox = (System.Windows.Controls.TextBox)hub.FindName("ContrastFgBox");
+            fgBox.Text = "#525866";
+            PumpFrames(200);
+            SnapWindow(hub, Path.Combine(outDir, "01e_hub_tools_suggest_fix.png"));
+            fgBox.Text = "#F4F6F8";
 
             // Return Home for delete-undo banner check
             var tabHomeBtn = (System.Windows.Controls.Button)hub.FindName("TabHomeBtn");
@@ -428,21 +433,31 @@ public partial class App : System.Windows.Application
             btnLight.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpFrames(450);
             SnapWindow(hub, Path.Combine(outDir, "06_hub_light_with_custom_accent.png"));
+            hub.NavigateTo("Home");
+            PumpFrames(300);
+            SnapWindow(hub, Path.Combine(outDir, "05b_hub_home_light_orange.png"));
+            hub.NavigateTo("Settings");
+            PumpFrames(220);
             var reloadedLight = AppSettings.Load(tempSettingsPath);
             log.Add($"LightMode_ThemeMode={reloadedLight.ThemeMode}, Window={reloadedLight.CustomPalette.Window}, Accent={reloadedLight.CustomPalette.Accent}");
 
-            // 6. Capture scrolled Settings showing Global Quality Profile pills + Native 1:1 default + collapsible Advanced Expander!
-            var settingsScroller = (System.Windows.Controls.ScrollViewer)hub.FindName("SettingsTabView");
-            settingsScroller.ScrollToVerticalOffset(760);
-            PumpFrames(320);
+            // 6. Capture Settings focused pages (Quality & Fidelity, Recording, Shortcuts)
+            hub.NavigateToSettingsPage("PageQuality");
+            PumpFrames(280);
             SnapWindow(hub, Path.Combine(outDir, "15_hub_settings_quality_4k.png"));
             var advExp = (System.Windows.Controls.Expander)hub.FindName("AdvancedQualityExpander");
             advExp.IsExpanded = true;
-            PumpFrames(280);
+            PumpFrames(260);
             SnapWindow(hub, Path.Combine(outDir, "16_hub_settings_quality_expanded.png"));
-            settingsScroller.ScrollToVerticalOffset(1520);
-            PumpFrames(300);
-            SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_quickmenu.png"));
+            hub.NavigateToSettingsPage("PageShortcuts");
+            PumpFrames(280);
+            SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_shortcuts.png"));
+            hub.NavigateToSettingsPage("PageRecording");
+            PumpFrames(260);
+            SnapWindow(hub, Path.Combine(outDir, "08b_hub_settings_recording.png"));
+            hub.NavigateToSettingsPage("PageAppearance");
+            PumpFrames(240);
+            var settingsScroller = (System.Windows.Controls.ScrollViewer)hub.FindName("SettingsTabView");
 
             // 6b. Capture live Studio Editor (AnnotationEditorWindow) with real pixel metadata & 1:1/Fit zoom controls!
             var sampleFrame = new CaptureFrame(640, 400);
@@ -520,7 +535,7 @@ public partial class App : System.Windows.Application
             // Check settings persistence of slider value & capture Settings Appearance view showing slider!
             tSlider.Value = 42;
             PumpFrames(350);
-            settingsScroller.ScrollToVerticalOffset(0);
+            settingsScroller.ScrollToVerticalOffset(220);
             PumpFrames(280);
             SnapWindow(hub, Path.Combine(outDir, "14_hub_settings_transparency_slider.png"));
             var reloadedSlider = AppSettings.Load(tempSettingsPath);

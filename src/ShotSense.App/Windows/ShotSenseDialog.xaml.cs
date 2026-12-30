@@ -29,6 +29,7 @@ public enum ShotSenseDialogResult
 public partial class ShotSenseDialog : Window
 {
     public ShotSenseDialogResult Outcome { get; private set; } = ShotSenseDialogResult.Cancel;
+    public string InputValue => InputBox.Text;
 
     public ShotSenseDialog(
         string title,
@@ -113,6 +114,29 @@ public partial class ShotSenseDialog : Window
             dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         dlg.ShowDialog();
         return dlg.Outcome;
+    }
+
+    public static string? Prompt(
+        Window? owner,
+        string title,
+        string message,
+        string initialValue,
+        string primaryLabel = "Save")
+    {
+        var dlg = new ShotSenseDialog(title, message, ShotSenseDialogTone.Question, primaryLabel, null, "Cancel");
+        dlg.InputBox.Visibility = Visibility.Visible;
+        dlg.InputBox.Text = initialValue;
+        dlg.Loaded += (_, _) =>
+        {
+            dlg.InputBox.Focus();
+            dlg.InputBox.SelectAll();
+        };
+        if (owner is not null && owner.IsLoaded && owner.IsVisible)
+            dlg.Owner = owner;
+        else
+            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dlg.ShowDialog();
+        return dlg.Outcome == ShotSenseDialogResult.Primary ? dlg.InputBox.Text.Trim() : null;
     }
 
     private void OnPrimaryClick(object sender, RoutedEventArgs e)

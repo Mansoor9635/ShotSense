@@ -8,18 +8,18 @@ namespace ShotSense.Core.Settings;
 /// </summary>
 public sealed class CustomColorPalette
 {
-    public string Accent { get; set; } = "#14B8A6";
-    public string Window { get; set; } = "#111419";
-    public string Canvas { get; set; } = "#0C0F14";
-    public string Surface { get; set; } = "#181C24";
-    public string InputBg { get; set; } = "#12161E";
-    public string Border { get; set; } = "#28303D";
-    public string TextPrimary { get; set; } = "#F1F5F9";
-    public string TextSecondary { get; set; } = "#94A3B8";
-    public string TextMuted { get; set; } = "#64748B";
+    public string Accent { get; set; } = "#10B981";
+    public string Window { get; set; } = "#101215";
+    public string Canvas { get; set; } = "#0B0D10";
+    public string Surface { get; set; } = "#171A1F";
+    public string InputBg { get; set; } = "#12151A";
+    public string Border { get; set; } = "#262B34";
+    public string TextPrimary { get; set; } = "#F4F6F8";
+    public string TextSecondary { get; set; } = "#B2BCC9";
+    public string TextMuted { get; set; } = "#808C9C";
     public string Success { get; set; } = "#22C55E";
     public string Warning { get; set; } = "#F59E0B";
-    public string Danger { get; set; } = "#F43F5E";
+    public string Danger { get; set; } = "#EF4444";
 
     public CustomColorPalette Clone() => new()
     {
@@ -120,18 +120,18 @@ public static class ColorPalettePresets
 
     public static readonly IReadOnlyList<ColorPalettePreset> BuiltIn =
     [
-        new("MidnightTeal", "Midnight Teal (Default)",
+        new("MidnightTeal", "ShotSense Green (Default)",
             Dark: new()
             {
-                Accent = "#14B8A6", Window = "#111419", Canvas = "#0C0F14", Surface = "#181C24",
-                InputBg = "#12161E", Border = "#28303D", TextPrimary = "#F1F5F9", TextSecondary = "#94A3B8",
-                TextMuted = "#64748B", Success = "#22C55E", Warning = "#F59E0B", Danger = "#F43F5E"
+                Accent = "#10B981", Window = "#101215", Canvas = "#0B0D10", Surface = "#171A1F",
+                InputBg = "#12151A", Border = "#262B34", TextPrimary = "#F4F6F8", TextSecondary = "#B2BCC9",
+                TextMuted = "#808C9C", Success = "#22C55E", Warning = "#F59E0B", Danger = "#EF4444"
             },
             Light: new()
             {
-                Accent = "#0F766E", Window = "#F8FAFC", Canvas = "#EEF3F7", Surface = "#FFFFFF",
-                InputBg = "#F1F5F9", Border = "#D6DEE9", TextPrimary = "#0F172A", TextSecondary = "#475569",
-                TextMuted = "#64748B", Success = "#15803D", Warning = "#B45309", Danger = "#BE123C"
+                Accent = "#05805D", Window = "#F7F8FA", Canvas = "#ECEFF3", Surface = "#FFFFFF",
+                InputBg = "#F2F4F7", Border = "#D9DFE7", TextPrimary = "#111827", TextSecondary = "#445063",
+                TextMuted = "#5E6B7E", Success = "#15803D", Warning = "#B45309", Danger = "#C81E1E"
             }),
 
         new("ObsidianViolet", "Obsidian Violet",
@@ -296,5 +296,27 @@ public static class ColorPalettePresets
     {
         if (!TryParseRgb(hex, out byte r, out byte g, out byte b)) return true;
         return RelativeLuminance(r, g, b) < 0.35;
+    }
+
+    /// <summary>
+    /// Suggests the closest foreground hex color (blended toward white or near-black)
+    /// that achieves at least <paramref name="targetRatio"/> WCAG 2.1 contrast against <paramref name="backgroundHex"/>.
+    /// </summary>
+    public static string? SuggestAccessibleForeground(string foregroundHex, string backgroundHex, double targetRatio = 4.5)
+    {
+        if (!TryParseRgb(foregroundHex, out _, out _, out _) || !TryParseRgb(backgroundHex, out _, out _, out _))
+            return null;
+        if (ContrastRatio(foregroundHex, backgroundHex) >= targetRatio)
+            return NormalizeHex(foregroundHex);
+
+        bool bgIsDark = IsDarkColor(backgroundHex);
+        string target = bgIsDark ? "#FFFFFF" : "#000000";
+        for (int step = 1; step <= 40; step++)
+        {
+            string candidate = BlendHex(foregroundHex, target, step / 40.0);
+            if (ContrastRatio(candidate, backgroundHex) >= targetRatio)
+                return candidate;
+        }
+        return target;
     }
 }

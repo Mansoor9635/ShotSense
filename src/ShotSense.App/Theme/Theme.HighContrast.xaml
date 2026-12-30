@@ -6,8 +6,14 @@
     <SolidColorBrush x:Key="Brush.Window" Color="{x:Static SystemColors.WindowColor}" />
     <SolidColorBrush x:Key="Brush.WindowMica" Color="{x:Static SystemColors.WindowColor}" />
     <SolidColorBrush x:Key="Brush.Surface" Color="{x:Static SystemColors.WindowColor}" />
+    <SolidColorBrush x:Key="Brush.SurfaceSubtle" Color="{x:Static SystemColors.WindowColor}" />
     <SolidColorBrush x:Key="Brush.SurfaceHover" Color="{x:Static SystemColors.HighlightColor}" />
     <SolidColorBrush x:Key="Brush.SurfacePressed" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.SurfaceSelected" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.Recording" Color="#FF4D4D" />
+    <SolidColorBrush x:Key="Brush.RecordingHover" Color="#FF6B6B" />
+    <SolidColorBrush x:Key="Brush.RecordingTint" Color="Transparent" />
+    <SolidColorBrush x:Key="Brush.TextOnRecording" Color="White" />
     <SolidColorBrush x:Key="Brush.Elevated" Color="{x:Static SystemColors.WindowColor}" />
 
     <SolidColorBrush x:Key="Brush.GlassTint" Color="{x:Static SystemColors.WindowColor}" />
