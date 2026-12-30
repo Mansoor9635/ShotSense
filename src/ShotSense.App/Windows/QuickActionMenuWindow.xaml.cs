@@ -181,6 +181,7 @@ public partial class QuickActionMenuWindow : Window
                     ClearSelection();
             };
             btn.Click += (_, _) => TriggerAction(act.Id);
+            System.Windows.Automation.AutomationProperties.SetName(btn, $"{act.Label} ({act.KeyHint})");
 
             SpringAnimator.Shared.AttachHoverSpring(btn, 1.045);
             HeroStrip.Children.Add(btn);
@@ -280,6 +281,7 @@ public partial class QuickActionMenuWindow : Window
             };
             btn.MouseLeave += (_, _) => keyBadge.Opacity = 0.78;
             btn.Click += (_, _) => TriggerAction(act.Id);
+            System.Windows.Automation.AutomationProperties.SetName(btn, $"{act.Label} ({act.KeyHint})");
 
             var tg = new TransformGroup();
             tg.Children.Add(new ScaleTransform(1, 1));

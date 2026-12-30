@@ -13,7 +13,7 @@
         KeyDown="OnWindowKeyDown"
         Closing="OnWindowClosing">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" CornerRadius="12" GlassFrameThickness="-1" ResizeBorderThickness="6" />
+        <WindowChrome CaptionHeight="0" CornerRadius="22" GlassFrameThickness="-1" ResizeBorderThickness="6" />
     </WindowChrome.WindowChrome>
 
     <Grid x:Name="RootShell" UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -52,19 +52,19 @@
                         <TextBlock Text="{StaticResource Glyph.Delete}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
                     </Button>
                     <Rectangle Width="1" Height="16" Fill="{DynamicResource Brush.Border}" Margin="6,0" />
-                    <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnPinClick" ToolTip="Pin above all windows">
+                    <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnPinClick" ToolTip="Pin above all windows" AutomationProperties.Name="Pin screenshot above windows">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{StaticResource Glyph.Pin}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
                             <TextBlock Text="Pin" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnSaveAsClick" ToolTip="Save file (Ctrl+S)">
+                    <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnSaveAsClick" ToolTip="Save file (Ctrl+S)" AutomationProperties.Name="Save screenshot">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
                             <TextBlock Text="Save" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource PrimaryButton}" MinHeight="28" Padding="12,4" Margin="0,0,10,0" Click="OnCopyClick" ToolTip="Copy flattened lossless PNG (Ctrl+C)">
+                    <Button Style="{StaticResource PrimaryButton}" MinHeight="28" Padding="12,4" Margin="0,0,10,0" Click="OnCopyClick" ToolTip="Copy flattened lossless PNG (Ctrl+C)" AutomationProperties.Name="Copy lossless PNG to clipboard">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
                                        Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />
@@ -184,16 +184,17 @@
                 <TextBlock x:Name="StatusText" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}"
                            VerticalAlignment="Center" Text="Ready  ·  Ctrl+Scroll zooms  ·  Delete removes selected item" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="22" Click="OnZoomOutClick" ToolTip="Zoom out">
+                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="22" Click="OnZoomOutClick" ToolTip="Zoom out" AutomationProperties.Name="Zoom out">
                         <TextBlock Text="{StaticResource Glyph.ZoomOut}" FontFamily="{StaticResource Font.Icons}" FontSize="11" />
                     </Button>
                     <TextBlock x:Name="ZoomText" Text="100%" FontFamily="{StaticResource Font.Mono}" FontSize="11"
                                Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextPrimary}"
                                Margin="8,0" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="22" Click="OnZoomInClick" ToolTip="Zoom in">
+                    <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="22" Click="OnZoomInClick" ToolTip="Zoom in" AutomationProperties.Name="Zoom in">
                         <TextBlock Text="{StaticResource Glyph.ZoomIn}" FontFamily="{StaticResource Font.Icons}" FontSize="11" />
                     </Button>
-                    <Button Style="{StaticResource GhostButton}" Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11" Content="Fit" Click="OnZoomFitClick" />
+                    <Button Style="{StaticResource GhostButton}" Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11" Content="1:1" ToolTip="Actual physical pixel size (100%)" AutomationProperties.Name="Actual pixel size 100 percent" Click="OnZoomActualClick" />
+                    <Button Style="{StaticResource GhostButton}" Height="22" Padding="8,0" Margin="4,0,0,0" FontSize="11" Content="Fit" ToolTip="Fit image to viewport" AutomationProperties.Name="Fit image to viewport" Click="OnZoomFitClick" />
                 </StackPanel>
             </Grid>
         </Border>

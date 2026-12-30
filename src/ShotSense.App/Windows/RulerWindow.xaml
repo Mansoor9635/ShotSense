@@ -22,7 +22,10 @@
             <Ellipse x:Name="DotEnd" Width="8" Height="8" Fill="{DynamicResource Brush.Success}" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
 
             <Border x:Name="RulerBar" Width="520" Height="74"
-                    Style="{StaticResource GlassSurface}" CornerRadius="10" Cursor="SizeAll">
+                    Style="{StaticResource GlassSurface}" CornerRadius="14" Cursor="SizeAll"
+                    MouseLeftButtonDown="OnRulerBarDown"
+                    MouseMove="OnRulerBarMove"
+                    MouseLeftButtonUp="OnRulerBarUp">
                 <Grid>
                     <Canvas x:Name="TicksCanvas" IsHitTestVisible="False" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10,0,0,8">

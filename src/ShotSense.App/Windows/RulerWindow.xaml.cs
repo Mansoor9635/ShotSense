@@ -20,6 +20,8 @@ public partial class RulerWindow : Window
     private double _dpiY = 1.0;
     private bool _vertical;
     private bool _draggingCaliper;
+    private bool _draggingRuler;
+    private System.Windows.Point _rulerDragOffset;
     private System.Windows.Point _caliperStart;
     private System.Windows.Point _caliperEnd;
     private string _lastMeasurement = "520 px";
@@ -95,6 +97,46 @@ public partial class RulerWindow : Window
         }
 
         RulerReadout.Text = $"{Math.Round(len * (_vertical ? _dpiY : _dpiX))} px";
+    }
+
+    private void OnRulerBarDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject dep && IsDescendantOfButton(dep))
+            return;
+        _draggingRuler = true;
+        var pt = e.GetPosition(OverlayCanvas);
+        _rulerDragOffset = new System.Windows.Point(pt.X - Canvas.GetLeft(RulerBar), pt.Y - Canvas.GetTop(RulerBar));
+        RulerBar.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnRulerBarMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_draggingRuler) return;
+        var pt = e.GetPosition(OverlayCanvas);
+        double nx = Math.Clamp(pt.X - _rulerDragOffset.X, 0, Math.Max(0, Width - RulerBar.Width));
+        double ny = Math.Clamp(pt.Y - _rulerDragOffset.Y, 0, Math.Max(0, Height - RulerBar.Height));
+        Canvas.SetLeft(RulerBar, nx);
+        Canvas.SetTop(RulerBar, ny);
+    }
+
+    private void OnRulerBarUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_draggingRuler) return;
+        _draggingRuler = false;
+        RulerBar.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private static bool IsDescendantOfButton(DependencyObject node)
+    {
+        DependencyObject? cur = node;
+        while (cur is not null)
+        {
+            if (cur is System.Windows.Controls.Primitives.ButtonBase) return true;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
     }
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
@@ -175,13 +217,9 @@ public partial class RulerWindow : Window
     private void OnRotateClick(object sender, RoutedEventArgs e)
     {
         _vertical = !_vertical;
-        double oldW = RulerBar.Width;
         RulerBar.Width = _vertical ? 175 : 520;
         RulerBar.Height = _vertical ? 520 : 74;
-        if (_vertical)
-            RulerReadout.Text = "520 px";
         DrawTicks();
-        _ = oldW;
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)

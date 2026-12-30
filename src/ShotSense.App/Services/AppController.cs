@@ -320,7 +320,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.0.7";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.1.0";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -639,17 +639,20 @@ public sealed class AppController : IDisposable
     public async void CaptureFullScreen()
     {
         if (_captureInProgress) return;
-        await PrepareDesktopSnapshotAsync((frame, bounds, _) =>
+        await PrepareDesktopSnapshotAsync((frame, bounds, windows) =>
         {
+            _ = windows;
             CaptureRecoveryStore.SaveAsync(frame, $"Full {frame.Width}x{frame.Height}");
             var scaled = ApplyResolutionTarget(frame, bounds, isFullScreen: true);
             var bmp = FrameBitmapBridge.ToBitmapSource(scaled);
             if (_settings.PreserveDpiMetadata)
             {
-                var mon = DisplayTopology.GetMonitorInfoForPoint(0, 0);
+                var mon = DisplayTopology.GetMonitorInfoForPoint(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
                 bmp = FrameBitmapBridge.RetagDpi(bmp, mon.DpiScaleX * 96.0, mon.DpiScaleY * 96.0);
             }
-            HandleFullCapture(scaled, bounds, bmp);
+            if (_settings.AutoCopyToClipboard)
+                FrameBitmapBridge.CopyToClipboard(bmp);
+            _ = SaveCaptureAsync(bmp, "Full", alsoCopied: _settings.AutoCopyToClipboard);
         });
     }
 
@@ -743,7 +746,7 @@ public sealed class AppController : IDisposable
             gifProfile.MaxWidth,
             mp4Profile,
             gifProfile,
-            mp4Profile.BitrateKbps,
+            mp4BitrateKbpsOverride: null, // Scale bitrate cleanly by actual resolution × FPS!
             _settings.ActiveCaptureProfile.ForceGdi);
 
         var hud = new RecordingHudWindow(
@@ -1042,20 +1045,8 @@ public sealed class AppController : IDisposable
         catch { }
     }
 
-    private static BitmapSource? LoadBitmapUnlocked(string path)
-    {
-        try
-        {
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.UriSource = new Uri(path);
-            bi.EndInit();
-            bi.Freeze();
-            return bi;
-        }
-        catch { return null; }
-    }
+    private static BitmapSource? LoadBitmapUnlocked(string path) =>
+        FrameBitmapBridge.LoadImagePreservingFidelity(path);
 
     private static BitmapSource? MakeThumbnailFromPath(string path, int decodeWidth = 360)
     {

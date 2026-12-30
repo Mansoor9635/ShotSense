@@ -106,8 +106,17 @@ public partial class ColorPickerWindow : Window
     private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         var dip = e.GetPosition(RootGrid);
-        int cx = Math.Clamp((int)Math.Floor(dip.X * _dpiX), 0, _frame.Width - 1);
-        int cy = Math.Clamp((int)Math.Floor(dip.Y * _dpiY), 0, _frame.Height - 1);
+        int cx, cy;
+        if (Win32Native.GetCursorPos(out var cur))
+        {
+            cx = Math.Clamp(cur.X - _bounds.Left, 0, _frame.Width - 1);
+            cy = Math.Clamp(cur.Y - _bounds.Top, 0, _frame.Height - 1);
+        }
+        else
+        {
+            cx = Math.Clamp((int)Math.Floor(dip.X * _dpiX), 0, _frame.Width - 1);
+            cy = Math.Clamp((int)Math.Floor(dip.Y * _dpiY), 0, _frame.Height - 1);
+        }
 
         for (int dy = -Radius; dy <= Radius; dy++)
         {
@@ -126,18 +135,20 @@ public partial class ColorPickerWindow : Window
         _current = new ColorInfo(center.R, center.G, center.B);
         ColorSwatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(center.R, center.G, center.B));
         HexText.Text = _current.Hex;
-        RgbText.Text = _current.Rgb;
+        RgbText.Text = center.A < 255 ? $"rgba({center.R}, {center.G}, {center.B}, {center.A})" : _current.Rgb;
         HslText.Text = _current.HslString;
+        HsvCoordText.Text = $"{_current.HsvString} · {_bounds.Left + cx}, {_bounds.Top + cy}";
 
         double cw = _current.ContrastRatio(new ColorInfo(255, 255, 255));
         double cb = _current.ContrastRatio(new ColorInfo(0, 0, 0));
         UpdateWcagBadge(WcagWhiteBadge, WcagWhiteText, "W", cw);
         UpdateWcagBadge(WcagBlackBadge, WcagBlackText, "B", cb);
+        WcagLargeText.Text = $"Large ≥3:1: W {(cw >= 3.0 ? "AA" : "Fail")} · B {(cb >= 3.0 ? "AA" : "Fail")}";
 
         double lx = dip.X + 20;
         double ly = dip.Y + 20;
         if (lx + 208 > Width) lx = dip.X - 214;
-        if (ly + 256 > Height) ly = dip.Y - 262;
+        if (ly + 286 > Height) ly = dip.Y - 292;
         InspectorCard.Margin = new Thickness(lx, ly, 0, 0);
     }
 

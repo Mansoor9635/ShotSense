@@ -17,6 +17,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private int _stagingFormat = DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM;
     private int _outputWidth;
     private int _outputHeight;
+    private int _outputIndex;
     private Win32Native.RECT _outputBounds;
     private bool _disposed;
     private bool _available;
@@ -38,6 +39,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     public bool TryInitialize(int outputIndex = 0)
     {
         ReleaseResources();
+        _outputIndex = Math.Max(0, outputIndex);
         _available = false;
         LastError = null;
 
@@ -244,8 +246,8 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 hr == DxgiNative.DXGI_ERROR_DEVICE_RESET ||
                 hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
             {
-                LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing.";
-                if (!TryInitialize()) return null;
+                LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing output {_outputIndex}.";
+                if (!TryInitialize(_outputIndex)) return null;
                 hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out _, out desktopResource);
             }
 

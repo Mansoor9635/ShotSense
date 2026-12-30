@@ -148,6 +148,56 @@ public static class FrameBitmapBridge
         return tagged;
     }
 
+    /// <summary>
+    /// Loads an external image file off-lock while preserving original pixel dimensions, alpha, and applying
+    /// EXIF orientation metadata (values 2–8) for display only without modifying the file on disk.
+    /// </summary>
+    public static BitmapSource? LoadImagePreservingFidelity(string filePath)
+    {
+        try
+        {
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var decoder = BitmapDecoder.Create(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0) return null;
+
+            BitmapFrame frame = decoder.Frames[0];
+            BitmapSource result = frame;
+
+            // Read EXIF orientation tag (0x0112) when present (JPEG / TIFF)
+            if (frame.Metadata is BitmapMetadata meta)
+            {
+                object? orientObj = null;
+                try { orientObj = meta.GetQuery("System.Photo.Orientation"); } catch { }
+                ushort orientation = orientObj is ushort u ? u : (orientObj is short s ? (ushort)s : (ushort)1);
+                Transform? transform = orientation switch
+                {
+                    2 => new ScaleTransform(-1, 1),
+                    3 => new RotateTransform(180),
+                    4 => new ScaleTransform(1, -1),
+                    5 => new TransformGroup { Children = { new RotateTransform(90), new ScaleTransform(-1, 1) } },
+                    6 => new RotateTransform(90),
+                    7 => new TransformGroup { Children = { new RotateTransform(270), new ScaleTransform(-1, 1) } },
+                    8 => new RotateTransform(270),
+                    _ => null
+                };
+                if (transform is not null)
+                {
+                    var oriented = new TransformedBitmap(frame, transform);
+                    oriented.Freeze();
+                    result = oriented;
+                }
+            }
+
+            if (result.CanFreeze && !result.IsFrozen)
+                result.Freeze();
+            return result;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static System.Windows.Media.Color ParseHexColor(string hex, System.Windows.Media.Color fallback)
     {
         try

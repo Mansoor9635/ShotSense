@@ -41,9 +41,16 @@ public static class OcrService
         OcrEngine? engine = null;
         if (!string.IsNullOrWhiteSpace(languageTag))
         {
-            var lang = new Language(languageTag);
-            if (OcrEngine.IsLanguageSupported(lang))
-                engine = OcrEngine.TryCreateFromLanguage(lang);
+            try
+            {
+                var lang = new Language(languageTag);
+                if (OcrEngine.IsLanguageSupported(lang))
+                    engine = OcrEngine.TryCreateFromLanguage(lang);
+            }
+            catch
+            {
+                // Invalid or malformed language tag — gracefully fall back to system profile language
+            }
         }
 
         engine ??= OcrEngine.TryCreateFromUserProfileLanguages();
@@ -86,11 +93,15 @@ public static class OcrService
                 Math.Max(1, (int)Math.Round(frame.Height * scale)));
         }
 
+        // If the source contains transparent pixels (e.g. imported PNG logo/UI text),
+        // composite an ephemeral working copy over pure white so Windows OCR never drops dark glyphs on transparent alpha.
+        CaptureFrame ocrInput = FlattenAlphaOntoWhiteIfNeeded(working);
+
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(
-            working.Pixels.AsBuffer(),
+            ocrInput.Pixels.AsBuffer(),
             BitmapPixelFormat.Bgra8,
-            working.Width,
-            working.Height,
+            ocrInput.Width,
+            ocrInput.Height,
             BitmapAlphaMode.Premultiplied);
 
         var result = await engine.RecognizeAsync(bitmap);
@@ -110,5 +121,39 @@ public static class OcrService
 
         string fullText = string.Join(Environment.NewLine, lines.Select(l => l.Text));
         return new OcrExtractionResult(fullText, engine.RecognizerLanguage.LanguageTag, lines, scale);
+    }
+
+    private static CaptureFrame FlattenAlphaOntoWhiteIfNeeded(CaptureFrame source)
+    {
+        byte[] src = source.Pixels;
+        bool hasTransparency = false;
+        for (int i = 3; i < src.Length; i += 4)
+        {
+            if (src[i] < 250) { hasTransparency = true; break; }
+        }
+        if (!hasTransparency) return source;
+
+        var copy = new CaptureFrame(source.Width, source.Height, timestampTicks: source.TimestampTicks);
+        byte[] dst = copy.Pixels;
+        for (int i = 0; i < src.Length; i += 4)
+        {
+            int a = src[i + 3];
+            if (a >= 255)
+            {
+                dst[i] = src[i];
+                dst[i + 1] = src[i + 1];
+                dst[i + 2] = src[i + 2];
+                dst[i + 3] = 255;
+            }
+            else
+            {
+                int inv = 255 - a;
+                dst[i] = (byte)((src[i] * a + 255 * inv + 127) / 255);
+                dst[i + 1] = (byte)((src[i + 1] * a + 255 * inv + 127) / 255);
+                dst[i + 2] = (byte)((src[i + 2] * a + 255 * inv + 127) / 255);
+                dst[i + 3] = 255;
+            }
+        }
+        return copy;
     }
 }

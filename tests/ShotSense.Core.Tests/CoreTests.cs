@@ -865,35 +865,167 @@ public class OcrAndSettingsTests
     }
 
     [Fact]
-    public void QualityProfiles_ResolveScreenshotSize_DefaultsTo4KUhd()
+    public void QualityProfiles_ResolveScreenshotSize_DefaultsToNative1To1()
     {
         var defaults = new AppSettings();
-        Assert.Equal("Uhd4K", defaults.CaptureResolutionPreset);
-        Assert.Equal(3840, defaults.ActiveResolutionProfile.TargetLongEdge);
+        Assert.Equal("MaxFidelity", defaults.GlobalQualityProfileId);
+        Assert.Equal("Native", defaults.CaptureResolutionPreset);
+        Assert.Equal(0, defaults.ActiveResolutionProfile.TargetLongEdge);
+        Assert.Equal("PngLossless", defaults.ImageQualityPreset);
 
+        var native = QualityProfiles.GetResolution("Native");
         var uhd = QualityProfiles.GetResolution("Uhd4K");
         var qhd = QualityProfiles.GetResolution("Qhd1440p");
         var fhd = QualityProfiles.GetResolution("Fhd1080p");
-        var native = QualityProfiles.GetResolution("Native");
 
-        // Full-screen lower-res displays upscale cleanly to exact 4K UHD (16:9)
+        // Native 1:1 preserves exact physical monitor dimensions with zero resampling
+        Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, native, isFullScreen: true));
+        Assert.Equal((2560, 1440), QualityProfiles.ResolveScreenshotSize(2560, 1440, 2560, 1440, native, isFullScreen: true));
+        Assert.Equal((960, 540), QualityProfiles.ResolveScreenshotSize(960, 540, 1920, 1080, native, isFullScreen: false));
+
+        // Optional explicit resampling targets work accurately and never downscale larger displays
         Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, uhd, isFullScreen: true));
-        Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(2560, 1440, 2560, 1440, uhd, isFullScreen: true));
-
-        // Displays already at 4K or higher remain untouched 1:1 native
         Assert.Equal((3840, 2160), QualityProfiles.ResolveScreenshotSize(3840, 2160, 3840, 2160, uhd, isFullScreen: true));
         Assert.Equal((5120, 1440), QualityProfiles.ResolveScreenshotSize(5120, 1440, 5120, 1440, uhd, isFullScreen: true));
-
-        // Regions/windows scale by source monitor density factor (never stretching tiny crops to 3840px wide)
         Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(960, 540, 1920, 1080, uhd, isFullScreen: false));
-        Assert.Equal((960, 540), QualityProfiles.ResolveScreenshotSize(960, 540, 3840, 2160, uhd, isFullScreen: false));
-
-        // Alternative presets work accurately
         Assert.Equal((2560, 1440), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, qhd, isFullScreen: true));
         Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, fhd, isFullScreen: true));
-        Assert.Equal((1920, 1080), QualityProfiles.ResolveScreenshotSize(1920, 1080, 1920, 1080, native, isFullScreen: true));
 
-        // Unknown ID safely falls back to 4K UHD default
-        Assert.Equal("Uhd4K", QualityProfiles.GetResolution("NonExistent").Id);
+        // Unknown ID safely falls back to Native 1:1 default
+        Assert.Equal("Native", QualityProfiles.GetResolution("NonExistent").Id);
+
+        // Global profiles preserve Native 1:1 dimensions across MaxFidelity / Balanced / Compact
+        defaults.ApplyGlobalQualityProfile("Balanced");
+        Assert.Equal("Native", defaults.CaptureResolutionPreset);
+        Assert.Equal("PngLossless", defaults.ImageQualityPreset);
+        defaults.ApplyGlobalQualityProfile("Compact");
+        Assert.Equal("Native", defaults.CaptureResolutionPreset);
+        Assert.Equal("Jpeg85", defaults.ImageQualityPreset);
+    }
+
+    [Fact]
+    public void QualityProfiles_ComputeRecommendedMp4Bitrate_ScalesWithResolutionAndFps()
+    {
+        var maxProfile = QualityProfiles.GetMp4("Max");
+        int small30 = QualityProfiles.ComputeRecommendedMp4BitrateKbps(320, 240, 30, maxProfile);
+        int fhd60 = QualityProfiles.ComputeRecommendedMp4BitrateKbps(1920, 1080, 60, maxProfile);
+        int uhd60 = QualityProfiles.ComputeRecommendedMp4BitrateKbps(3840, 2160, 60, maxProfile);
+
+        Assert.True(small30 < fhd60, $"Expected small ({small30}) < 1080p ({fhd60})");
+        Assert.True(fhd60 < uhd60, $"Expected 1080p ({fhd60}) < 4K ({uhd60})");
+    }
+
+    [Fact]
+    public void CaptureFrame_HdrLutPreservesSdrWhiteAndMidtonesHonestly()
+    {
+        byte s0 = CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)0.0f));
+        byte sMid = CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)0.5f));
+        byte sWhite = CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)1.0f));
+        byte sOver = CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits((Half)2.5f));
+        byte sNan = CaptureFrame.HalfLinearToSrgbByte(BitConverter.HalfToUInt16Bits(Half.NaN));
+
+        Assert.Equal(0, s0);
+        Assert.True(sMid > 180 && sMid < 195, $"Mid linear 0.5 expected ~188 sRGB, got {sMid}");
+        Assert.Equal(255, sWhite); // Pure SDR white must NEVER be dimmed/greyed
+        Assert.Equal(255, sOver);  // Out-of-gamut >1.0 clamps safely to SDR peak 255
+        Assert.Equal(0, sNan);
+    }
+
+    [Fact]
+    public void PixelEffects_BlurPreservesNeutralMeanAndSolidRedactIsBitExact()
+    {
+        // Uniform neutral gray 128 must stay 128 after 3-pass Gaussian blur (zero truncation darkening!)
+        var gray = new CaptureFrame(48, 48);
+        for (int y = 0; y < 48; y++)
+            for (int x = 0; x < 48; x++)
+                gray.SetPixel(x, y, 128, 128, 128, 255);
+        var blurred = PixelEffects.ApplyGaussianBlur(gray, 16);
+        Assert.Equal((byte)128, blurred.GetPixel(24, 24).R);
+        Assert.Equal((byte)128, blurred.GetPixel(24, 24).G);
+        Assert.Equal((byte)128, blurred.GetPixel(24, 24).B);
+
+        // ApplySolidRedactInPlace overwrites exact target pixels with opaque (0,0,0,255) & leaves neighbors untouched
+        var src = new CaptureFrame(40, 40);
+        for (int y = 0; y < 40; y++)
+            for (int x = 0; x < 40; x++)
+                src.SetPixel(x, y, 200, 150, 100, 128);
+        PixelEffects.ApplySolidRedactInPlace(src, 10, 12, 8, 6, 0, 0, 0, 255);
+        Assert.Equal((0, 0, 0, 255), (src.GetPixel(10, 12).B, src.GetPixel(10, 12).G, src.GetPixel(10, 12).R, src.GetPixel(10, 12).A));
+        Assert.Equal((0, 0, 0, 255), (src.GetPixel(17, 17).B, src.GetPixel(17, 17).G, src.GetPixel(17, 17).R, src.GetPixel(17, 17).A));
+        Assert.Equal((200, 150, 100, 128), (src.GetPixel(9, 12).B, src.GetPixel(9, 12).G, src.GetPixel(9, 12).R, src.GetPixel(9, 12).A));
+        Assert.Equal((200, 150, 100, 128), (src.GetPixel(18, 17).B, src.GetPixel(18, 17).G, src.GetPixel(18, 17).R, src.GetPixel(18, 17).A));
+    }
+
+    [Fact]
+    public async Task OcrService_TransparentBackgroundAndInvalidLanguageTag_HandledSafely()
+    {
+        var opaque = RenderTextWithGdi("ShotSense 2026", 460, 110);
+        var transparent = new CaptureFrame(opaque.Width, opaque.Height);
+        for (int i = 0; i < opaque.Pixels.Length; i += 4)
+        {
+            byte r = opaque.Pixels[i + 2];
+            bool isInk = r < 128;
+            transparent.Pixels[i] = isInk ? (byte)0 : (byte)255;
+            transparent.Pixels[i + 1] = isInk ? (byte)0 : (byte)255;
+            transparent.Pixels[i + 2] = isInk ? (byte)0 : (byte)255;
+            transparent.Pixels[i + 3] = isInk ? (byte)255 : (byte)0; // transparent background!
+        }
+
+        // Invalid tag must gracefully fall back instead of throwing
+        var res = await OcrService.RecognizeAsync(transparent, "not-a-real-lang!!", OcrQualityMode.Max);
+        Assert.Contains("ShotSense", res.FullText, StringComparison.OrdinalIgnoreCase);
+        // Source alpha must remain untouched (non-destructive)
+        Assert.Equal((byte)0, transparent.GetPixel(0, 0).A);
+    }
+
+    [Fact]
+    public void ScrollStitcher_RejectsAmbiguousUniformOrRepeatingPattern()
+    {
+        var f1 = new CaptureFrame(200, 180);
+        var f2 = new CaptureFrame(200, 180);
+        for (int y = 0; y < 180; y++)
+        {
+            byte v = (y % 24 < 12) ? (byte)240 : (byte)40;
+            byte v2 = ((y + 12) % 24 < 12) ? (byte)240 : (byte)40;
+            for (int x = 0; x < 200; x++)
+            {
+                f1.SetPixel(x, y, v, v, v, 255);
+                f2.SetPixel(x, y, v2, v2, v2, 255);
+            }
+        }
+        var stitcher = new ScrollStitcher(f1);
+        var res = stitcher.TryAppend(f2);
+        // Repeating uniform stripes are ambiguous — reject instead of corrupting seam!
+        Assert.False(res.Appended);
+    }
+
+    [Fact]
+    public void ColorInfo_Wcag21ExactValues()
+    {
+        var black = new ColorInfo(0, 0, 0);
+        var white = new ColorInfo(255, 255, 255);
+        Assert.Equal(21.0, Math.Round(black.ContrastRatio(white), 2));
+        Assert.Equal(1.0, Math.Round(black.ContrastRatio(black), 2));
+        Assert.Equal(0.04045 / 12.92, Math.Round(new ColorInfo(10, 10, 10).RelativeLuminance(), 6), 3);
+    }
+
+    [Fact]
+    public void Stress_100Cycles_CropRedactBlurAndSample_Deterministic()
+    {
+        var baseFrame = new CaptureFrame(256, 160);
+        for (int y = 0; y < 160; y++)
+            for (int x = 0; x < 256; x++)
+                baseFrame.SetPixel(x, y, (byte)(x & 255), (byte)(y & 255), 140, 255);
+
+        for (int iter = 0; iter < 100; iter++)
+        {
+            var crop = baseFrame.Crop(16, 16, 128, 96);
+            PixelEffects.ApplySolidRedactInPlace(crop, 10, 10, 20, 12, 0, 0, 0, 255);
+            var blur = PixelEffects.ApplyGaussianBlur(crop, 8);
+            Assert.Equal(128, blur.Width);
+            Assert.Equal(96, blur.Height);
+            Assert.Equal((byte)0, crop.GetPixel(15, 15).R);
+            Assert.Equal((byte)140, crop.GetPixel(0, 0).R);
+        }
     }
 }

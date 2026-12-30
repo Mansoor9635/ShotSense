@@ -77,7 +77,7 @@ public readonly record struct ColorInfo(byte R, byte G, byte B)
         static double Linear(byte ch)
         {
             double s = ch / 255.0;
-            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+            return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
         }
         return 0.2126 * Linear(R) + 0.7152 * Linear(G) + 0.0722 * Linear(B);
     }
@@ -190,6 +190,28 @@ public static class PixelEffects
         return dst;
     }
 
+    public static void ApplySolidRedactInPlace(CaptureFrame target, int x, int y, int width, int height, byte r = 0, byte g = 0, byte b = 0, byte a = 255)
+    {
+        int x0 = Math.Clamp(x, 0, target.Width);
+        int y0 = Math.Clamp(y, 0, target.Height);
+        int x1 = Math.Clamp(x + width, 0, target.Width);
+        int y1 = Math.Clamp(y + height, 0, target.Height);
+        if (x1 <= x0 || y1 <= y0) return;
+
+        for (int row = y0; row < y1; row++)
+        {
+            int rowStart = row * target.Stride;
+            for (int col = x0; col < x1; col++)
+            {
+                int i = rowStart + col * 4;
+                target.Pixels[i] = b;
+                target.Pixels[i + 1] = g;
+                target.Pixels[i + 2] = r;
+                target.Pixels[i + 3] = a;
+            }
+        }
+    }
+
     public static void ApplyRegionBlurInPlace(CaptureFrame target, int x, int y, int width, int height, int radius)
     {
         int sx = Math.Clamp(x, 0, target.Width - 1);
@@ -245,10 +267,10 @@ public static class PixelEffects
                 for (int x = 0; x < w; x++)
                 {
                     byte* dp = dr + x * 4;
-                    dp[0] = (byte)(sb * inv);
-                    dp[1] = (byte)(sg * inv);
-                    dp[2] = (byte)(srSum * inv);
-                    dp[3] = (byte)(sa * inv);
+                    dp[0] = (byte)Math.Clamp((int)(sb * inv + 0.5), 0, 255);
+                    dp[1] = (byte)Math.Clamp((int)(sg * inv + 0.5), 0, 255);
+                    dp[2] = (byte)Math.Clamp((int)(srSum * inv + 0.5), 0, 255);
+                    dp[3] = (byte)Math.Clamp((int)(sa * inv + 0.5), 0, 255);
 
                     int remX = x - r; if (remX < 0) remX = 0;
                     int addX = x + r + 1; if (addX > maxW) addX = maxW;
@@ -285,10 +307,10 @@ public static class PixelEffects
                 for (int y = 0; y < h; y++)
                 {
                     byte* dp = dBase + (long)y * stride + col;
-                    dp[0] = (byte)(sb * inv);
-                    dp[1] = (byte)(sg * inv);
-                    dp[2] = (byte)(srSum * inv);
-                    dp[3] = (byte)(sa * inv);
+                    dp[0] = (byte)Math.Clamp((int)(sb * inv + 0.5), 0, 255);
+                    dp[1] = (byte)Math.Clamp((int)(sg * inv + 0.5), 0, 255);
+                    dp[2] = (byte)Math.Clamp((int)(srSum * inv + 0.5), 0, 255);
+                    dp[3] = (byte)Math.Clamp((int)(sa * inv + 0.5), 0, 255);
 
                     int remY = y - r; if (remY < 0) remY = 0;
                     int addY = y + r + 1; if (addY > maxH) addY = maxH;

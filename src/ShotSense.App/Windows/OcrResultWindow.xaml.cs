@@ -45,10 +45,11 @@ public partial class OcrResultWindow : Window
 
         ResultTextBox.Text = result.FullText;
         int words = result.Lines.Sum(l => l.Words.Count);
+        string wordNoun = words == 1 ? "word" : "words";
         string modeLabel = _settings.ActiveOcrProfile.ShortLabel;
         MetaText.Text = empty
             ? $"0 words · {result.LanguageTag} · {modeLabel}"
-            : $"{words} words · {result.FullText.Length} chars · {result.LanguageTag} · {modeLabel}";
+            : $"{words} {wordNoun} · {result.FullText.Length} chars · {result.LanguageTag} · {modeLabel}";
         StatusText.Text = empty ? string.Empty : "Ready to copy";
     }
 
@@ -74,6 +75,21 @@ public partial class OcrResultWindow : Window
         if (string.IsNullOrWhiteSpace(ResultTextBox.Text)) return;
         System.Windows.Clipboard.SetText(ResultTextBox.Text);
         StatusText.Text = "Copied to clipboard";
+    }
+
+    private async void OnRetryClick(object sender, RoutedEventArgs e)
+    {
+        string? tag = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        StatusText.Text = "Re-scanning offline...";
+        try
+        {
+            var result = await OcrService.RecognizeAsync(_frame, tag, _settings.ActiveOcrProfile.Mode);
+            ApplyResult(result);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
     }
 
     private void OnOpenImageClick(object sender, RoutedEventArgs e) => _onOpenInStudio?.Invoke(_frame);

@@ -36,8 +36,15 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     private OcrExtractionResult? _ocrResult;
     private OcrWordBox? _hoveredWord;
 
+    private System.Windows.Media.Color GetThemeAccent()
+    {
+        if (TryFindResource("Color.Accent") is System.Windows.Media.Color c)
+            return c;
+        return System.Windows.Media.Color.FromRgb(20, 184, 166);
+    }
+
     public AnnotationTool ActiveTool { get; set; } = AnnotationTool.Arrow;
-    public System.Windows.Media.Color StrokeColor { get; set; } = System.Windows.Media.Color.FromRgb(56, 189, 248);
+    public System.Windows.Media.Color StrokeColor { get; set; } = System.Windows.Media.Color.FromRgb(20, 184, 166);
     public double Thickness { get; set; } = 3.5;
     public double EffectIntensity { get; set; } = 16;
     public double FontSize { get; set; } = 20;
@@ -508,7 +515,8 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         {
             var b = _selectedItem.Bounds;
             b.Inflate(4, 4);
-            var dashPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)), 1.5)
+            var accent = GetThemeAccent();
+            var dashPen = new System.Windows.Media.Pen(new SolidColorBrush(accent), 1.5)
             {
                 DashStyle = new DashStyle([4, 3], 0)
             };
@@ -521,9 +529,10 @@ public sealed class AnnotationCanvasControl : FrameworkElement
 
         if (ShowOcrOverlay && _ocrResult is not null)
         {
-            var normalFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, 56, 189, 248));
-            var hoverFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, 56, 189, 248));
-            var normalPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(150, 56, 189, 248)), 1.0);
+            var accent = GetThemeAccent();
+            var normalFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(42, accent.R, accent.G, accent.B));
+            var hoverFill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(110, accent.R, accent.G, accent.B));
+            var normalPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(160, accent.R, accent.G, accent.B)), 1.0);
 
             foreach (var line in _ocrResult.Lines)
             {
@@ -541,7 +550,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     {
         dc.DrawEllipse(
             System.Windows.Media.Brushes.White,
-            new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)), 1.5),
+            new System.Windows.Media.Pen(new SolidColorBrush(GetThemeAccent()), 1.5),
             center, 4.5, 4.5);
     }
 
@@ -637,18 +646,22 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 break;
 
             case AnnotationTool.Crop:
-                var cropPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(76, 163, 255)), 1.5)
+                var cropAccent = GetThemeAccent();
+                var cropPen = new System.Windows.Media.Pen(new SolidColorBrush(cropAccent), 1.5)
                 {
                     DashStyle = new DashStyle([5, 3], 0)
                 };
-                dc.DrawRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 76, 163, 255)), cropPen, item.Bounds);
+                dc.DrawRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, cropAccent.R, cropAccent.G, cropAccent.B)), cropPen, item.Bounds);
                 break;
 
             case AnnotationTool.Redact:
-                // Sharp 100% opaque pixel-aligned blackout rectangle — zero corner bleed!
+                // Sharp 100% opaque pixel-aligned blackout rectangle — compute Floor(left/top)..Ceiling(right/bottom) to eliminate fractional 1px gaps!
                 var rb = item.Bounds;
-                var snapped = new Rect(Math.Floor(rb.X), Math.Floor(rb.Y), Math.Ceiling(rb.Width), Math.Ceiling(rb.Height));
-                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, snapped);
+                double rl = Math.Floor(rb.Left);
+                double rt = Math.Floor(rb.Top);
+                double rr = Math.Ceiling(rb.Right);
+                double rd = Math.Ceiling(rb.Bottom);
+                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new Rect(rl, rt, Math.Max(1, rr - rl), Math.Max(1, rd - rt)));
                 break;
         }
     }
@@ -657,10 +670,12 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     {
         if (_baseFrame is null) return;
         var b = item.Bounds;
-        int x = Math.Clamp((int)Math.Floor(b.X), 0, _baseFrame.Width - 1);
-        int y = Math.Clamp((int)Math.Floor(b.Y), 0, _baseFrame.Height - 1);
-        int w = Math.Clamp((int)Math.Ceiling(b.Width), 1, _baseFrame.Width - x);
-        int h = Math.Clamp((int)Math.Ceiling(b.Height), 1, _baseFrame.Height - y);
+        int x = Math.Clamp((int)Math.Floor(b.Left), 0, _baseFrame.Width - 1);
+        int y = Math.Clamp((int)Math.Floor(b.Top), 0, _baseFrame.Height - 1);
+        int xEnd = Math.Clamp((int)Math.Ceiling(b.Right), x + 1, _baseFrame.Width);
+        int yEnd = Math.Clamp((int)Math.Ceiling(b.Bottom), y + 1, _baseFrame.Height);
+        int w = xEnd - x;
+        int h = yEnd - y;
 
         BitmapSource processed;
         if (!isDraft && _effectCache.TryGetValue(item.Id, out var cached))
@@ -682,7 +697,8 @@ public sealed class AnnotationCanvasControl : FrameworkElement
 
         if (isDraft)
         {
-            var outline = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 56, 189, 248)), 1.5)
+            var ac = GetThemeAccent();
+            var outline = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(210, ac.R, ac.G, ac.B)), 1.5)
             {
                 DashStyle = new DashStyle([4, 3], 0)
             };
@@ -758,6 +774,26 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             int imgW = _baseFrame.Width;
             int imgH = _baseFrame.Height;
 
+            // Security hardening: permanently overwrite underlying pixels for every Blackout redaction
+            // inside a working CaptureFrame clone so zero original RGB or alpha data can ever leak beneath overlays.
+            BitmapSource exportBaseBitmap = _baseBitmap!;
+            bool hasBlackout = _items.Any(i => i.Tool == AnnotationTool.Redact);
+            if (hasBlackout)
+            {
+                var scrubbed = _baseFrame.Clone();
+                foreach (var item in _items)
+                {
+                    if (item.Tool != AnnotationTool.Redact) continue;
+                    var rb = item.Bounds;
+                    int rx0 = (int)Math.Floor(rb.Left);
+                    int ry0 = (int)Math.Floor(rb.Top);
+                    int rx1 = (int)Math.Ceiling(rb.Right);
+                    int ry1 = (int)Math.Ceiling(rb.Bottom);
+                    PixelEffects.ApplySolidRedactInPlace(scrubbed, rx0, ry0, Math.Max(1, rx1 - rx0), Math.Max(1, ry1 - ry0), 0, 0, 0, 255);
+                }
+                exportBaseBitmap = FrameBitmapBridge.ToBitmapSource(scrubbed);
+            }
+
             var dv = new DrawingVisual();
             // Keep underlying 1:1 captured pixels razor-sharp with zero bilinear softening
             RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.NearestNeighbor);
@@ -774,10 +810,10 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                         new System.Windows.Point(1, 1));
                     dc.DrawRectangle(grad, null, new Rect(0, 0, totalW, totalH));
 
-                    // Subtle accent glow orb top-left
+                    var accent = GetThemeAccent();
                     var radial = new RadialGradientBrush(
-                        System.Windows.Media.Color.FromArgb(65, 56, 189, 248),
-                        System.Windows.Media.Color.FromArgb(0, 56, 189, 248));
+                        System.Windows.Media.Color.FromArgb(65, accent.R, accent.G, accent.B),
+                        System.Windows.Media.Color.FromArgb(0, accent.R, accent.G, accent.B));
                     dc.DrawEllipse(radial, null, new System.Windows.Point(totalW * 0.15, totalH * 0.12), totalW * 0.55, totalH * 0.55);
 
                     // Drop shadow card
@@ -789,7 +825,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
 
                     dc.PushTransform(new TranslateTransform(framePadding, framePadding));
                     dc.PushClip(new RectangleGeometry(new Rect(0, 0, imgW, imgH), cornerRadius, cornerRadius));
-                    dc.DrawImage(_baseBitmap, new Rect(0, 0, imgW, imgH));
+                    dc.DrawImage(exportBaseBitmap, new Rect(0, 0, imgW, imgH));
                     foreach (var item in _items)
                         RenderItem(dc, item, isDraft: false);
                     dc.Pop();
@@ -804,7 +840,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 }
                 else
                 {
-                    dc.DrawImage(_baseBitmap, new Rect(0, 0, imgW, imgH));
+                    dc.DrawImage(exportBaseBitmap, new Rect(0, 0, imgW, imgH));
                     foreach (var item in _items)
                         RenderItem(dc, item, isDraft: false);
                 }

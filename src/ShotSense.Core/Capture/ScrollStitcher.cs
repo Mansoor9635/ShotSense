@@ -49,8 +49,11 @@ public sealed class ScrollStitcher
     private void EnsureCapacity(int requiredBytes)
     {
         if (requiredBytes <= _compositeBuffer.Length) return;
-        int nextSize = Math.Max(requiredBytes, _compositeBuffer.Length * 2);
-        Array.Resize(ref _compositeBuffer, nextSize);
+        long doubled = (long)_compositeBuffer.Length * 2L;
+        long capped = Math.Min(Math.Max((long)requiredBytes, doubled), Array.MaxLength);
+        if (requiredBytes > Array.MaxLength)
+            throw new InvalidOperationException("Scrolling screenshot exceeded maximum in-memory buffer size.");
+        Array.Resize(ref _compositeBuffer, (int)capped);
     }
 
     /// <summary>
@@ -101,22 +104,19 @@ public sealed class ScrollStitcher
         double bestScore = double.MaxValue;
         double secondBestScore = double.MaxValue;
 
-        // Coarse pass (step 2) then fine refine (+/- 2px)
+        // Coarse pass (step 2) recording distinct scores so repeating patterns cannot silently produce false seams
+        var coarseScores = new List<(int Offset, double Score)>(Math.Max(16, (maxOffset - minOffset) / 2 + 2));
         for (int dy = minOffset; dy <= maxOffset; dy += 2)
         {
             int overlap = contentHeight - dy;
             if (overlap < minOverlap) break;
 
             double score = EvaluateOffset(prevSig, nextSig, cols, contentTop, dy, overlap);
+            coarseScores.Add((dy, score));
             if (score < bestScore)
             {
-                secondBestScore = bestScore;
                 bestScore = score;
                 bestOffset = dy;
-            }
-            else if (score < secondBestScore)
-            {
-                secondBestScore = score;
             }
         }
 
@@ -136,9 +136,22 @@ public sealed class ScrollStitcher
             }
         }
 
+        // Find best competing offset separated from the true seam peak by at least 6 px
+        for (int i = 0; i < coarseScores.Count; i++)
+        {
+            var entry = coarseScores[i];
+            if (Math.Abs(entry.Offset - bestOffset) >= 6 && entry.Score < secondBestScore)
+                secondBestScore = entry.Score;
+        }
+
         // Reject poor matches (score = weighted SAD in [0..255] intensity space)
         if (bestOffset <= 0 || bestScore > _maxMatchScore)
             return new ScrollStitchResult(false, 0, _currentHeight, Math.Clamp(1.0 - bestScore / 60.0, 0, 1));
+
+        // Reject ambiguous repeating stripes/grids even when bestScore == 0.0
+        double ambiguityCeiling = Math.Max(bestScore * 1.15, bestScore + 0.5);
+        if (secondBestScore < double.MaxValue * 0.5 && secondBestScore <= ambiguityCeiling)
+            return new ScrollStitchResult(false, 0, _currentHeight, 0.25);
 
         // Verify with dense pixel check on a handful of overlapping rows to guard against uniform solid backgrounds
         double pixelVerify = VerifyPixelOverlap(prev, nextFrame, contentTop, bestOffset, contentHeight - bestOffset, sampleLeft, sampleRight);

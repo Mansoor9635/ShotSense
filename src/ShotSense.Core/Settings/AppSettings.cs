@@ -16,6 +16,7 @@ public sealed class AppSettings
     public bool ShowFloatingToolbar { get; set; } = true;
     public bool ShowFloatingQuickBubble { get; set; } = true;
     public string DefaultImageFormat { get; set; } = "Png"; // Png | Tiff | Bmp (lossless) | Jpeg (lossy)
+    public string GlobalQualityProfileId { get; set; } = QualityProfiles.DefaultGlobalId; // MaxFidelity | Balanced | Compact | Custom
     public string ImageQualityPreset { get; set; } = QualityProfiles.DefaultImageId;
     public int JpegQuality { get; set; } = 100;
     public bool PreserveDpiMetadata { get; set; } = false;
@@ -179,6 +180,8 @@ public sealed class AppSettings
         OcrQualityPreset = QualityProfiles.GetOcr(OcrQualityPreset).Id;
         ThumbnailQualityPreset = QualityProfiles.GetThumbnail(ThumbnailQualityPreset).Id;
         DefaultBlurMode = QualityProfiles.GetRedaction(DefaultBlurMode).Mode;
+        if (!string.Equals(GlobalQualityProfileId, QualityProfiles.CustomGlobalId, StringComparison.OrdinalIgnoreCase))
+            GlobalQualityProfileId = QualityProfiles.GetGlobal(GlobalQualityProfileId).Id;
         GlassTransparencyPercent = Math.Clamp(GlassTransparencyPercent, 0, 100);
 
         CustomPalette ??= ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark.Clone();
@@ -191,32 +194,36 @@ public sealed class AppSettings
     public CustomColorPalette GetActiveColorPalette(bool isDark) =>
         ColorPalettePresets.GetEffectivePalette(ColorPalettePreset, isDark, CustomPalette);
 
-    public void SetAllQualityToMax()
+    public void ApplyGlobalQualityProfile(string profileId)
     {
-        ImageQualityPreset = QualityProfiles.DefaultImageId;
-        var img = QualityProfiles.GetImage(ImageQualityPreset);
+        var g = QualityProfiles.GetGlobal(profileId);
+        GlobalQualityProfileId = g.Id;
+
+        var img = QualityProfiles.GetImage(g.ImageId);
+        ImageQualityPreset = img.Id;
         DefaultImageFormat = img.Format;
         JpegQuality = img.JpegQuality;
 
-        CaptureSourcePreset = QualityProfiles.DefaultCaptureId;
-        CaptureResolutionPreset = QualityProfiles.DefaultResolutionId;
+        CaptureResolutionPreset = g.ResolutionId;
+        CaptureSourcePreset = g.CaptureId;
 
-        var mp4 = QualityProfiles.GetMp4(QualityProfiles.DefaultMp4Id);
+        var mp4 = QualityProfiles.GetMp4(g.Mp4Id);
         Mp4QualityPreset = mp4.Id;
         Mp4Fps = mp4.Fps;
         Mp4BitrateKbps = mp4.BitrateKbps;
 
-        var gif = QualityProfiles.GetGif(QualityProfiles.DefaultGifId);
+        var gif = QualityProfiles.GetGif(g.GifId);
         GifQualityPreset = gif.Id;
         GifFps = gif.Fps;
         GifMaxWidth = gif.MaxWidth;
 
-        ScrollQualityPreset = QualityProfiles.DefaultScrollId;
-        OcrQualityPreset = QualityProfiles.DefaultOcrId;
-        ThumbnailQualityPreset = QualityProfiles.DefaultThumbnailId;
-        DefaultBlurMode = QualityProfiles.DefaultRedactionId;
-        DefaultBlurRadius = 16;
+        ScrollQualityPreset = g.ScrollId;
+        OcrQualityPreset = g.OcrId;
+        DefaultBlurMode = QualityProfiles.GetRedaction(g.RedactionId).Mode;
+        ThumbnailQualityPreset = g.ThumbnailId;
     }
+
+    public void SetAllQualityToMax() => ApplyGlobalQualityProfile(QualityProfiles.DefaultGlobalId);
 
     [JsonIgnore] public ImageQualityProfile ActiveImageProfile => QualityProfiles.GetImage(ImageQualityPreset);
     [JsonIgnore] public CaptureQualityProfile ActiveCaptureProfile => QualityProfiles.GetCapture(CaptureSourcePreset);

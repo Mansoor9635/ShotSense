@@ -14,7 +14,8 @@ public sealed record RecordingStatus(
     int FrameCount,
     bool IsPaused,
     string Backend,
-    double CurrentFps);
+    double CurrentFps,
+    int DroppedFrames = 0);
 
 /// <summary>
 /// Threaded screen recording coordinator supporting both native H.264 MP4 (via Media Foundation)
@@ -43,12 +44,15 @@ public sealed class ScreenRecorder : IDisposable
     private readonly object _stateLock = new();
     private readonly Stopwatch _elapsed = new();
     private int _frameCount;
+    private int _droppedFrames;
     private Exception? _workerError;
 
     public event Action<RecordingStatus>? StatusUpdated;
     public RecordingFormat Format => _format;
     public string OutputPath => _outputPath;
     public string QualityLabel => _format == RecordingFormat.Gif ? _gifProfile.ShortLabel : _mp4Profile.ShortLabel;
+    public int EffectiveMp4BitrateKbps => _mp4BitrateKbps;
+    public int DroppedFrames => _droppedFrames;
     public bool IsRunning => _worker is { IsCompleted: false };
     public bool IsPaused => _paused;
     public Exception? LastError => _workerError;
@@ -79,7 +83,9 @@ public sealed class ScreenRecorder : IDisposable
         _enableGifDithering = enableGifDithering;
         // 0 means native full resolution (no downscale)
         _gifMaxWidth = gifMaxWidth <= 0 ? 0 : Math.Clamp(gifMaxWidth, 320, 7680);
-        _mp4BitrateKbps = Math.Max(500, mp4BitrateKbpsOverride ?? _mp4Profile.BitrateKbps);
+        _mp4BitrateKbps = mp4BitrateKbpsOverride.HasValue
+            ? Math.Max(500, mp4BitrateKbpsOverride.Value)
+            : QualityProfiles.ComputeRecommendedMp4BitrateKbps(_width, _height, _targetFps, _mp4Profile);
         _forceGdi = forceGdi;
     }
 
@@ -91,6 +97,7 @@ public sealed class ScreenRecorder : IDisposable
             _cts = new CancellationTokenSource();
             _paused = false;
             _frameCount = 0;
+            _droppedFrames = 0;
             _workerError = null;
             _elapsed.Restart();
             var token = _cts.Token;
@@ -220,12 +227,22 @@ public sealed class ScreenRecorder : IDisposable
 
                 _frameCount++;
                 framesSinceStatus++;
-                nextTargetMs = Math.Max(nextTargetMs + frameIntervalMs, loopWatch.Elapsed.TotalMilliseconds);
+                double behindMs = loopWatch.Elapsed.TotalMilliseconds - nextTargetMs;
+                if (behindMs > frameIntervalMs)
+                {
+                    int skipped = (int)Math.Floor(behindMs / frameIntervalMs);
+                    _droppedFrames += skipped;
+                    nextTargetMs = loopWatch.Elapsed.TotalMilliseconds;
+                }
+                else
+                {
+                    nextTargetMs += frameIntervalMs;
+                }
 
                 if (lastStatusWatch.ElapsedMilliseconds >= 180)
                 {
                     double fps = framesSinceStatus / Math.Max(0.05, lastStatusWatch.Elapsed.TotalSeconds);
-                    StatusUpdated?.Invoke(new RecordingStatus(_elapsed.Elapsed, _frameCount, _paused, backend, fps));
+                    StatusUpdated?.Invoke(new RecordingStatus(_elapsed.Elapsed, _frameCount, _paused, backend, fps, _droppedFrames));
                     framesSinceStatus = 0;
                     lastStatusWatch.Restart();
                 }

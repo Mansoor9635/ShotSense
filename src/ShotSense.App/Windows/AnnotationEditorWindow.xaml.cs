@@ -115,7 +115,13 @@ public partial class AnnotationEditorWindow : Window
     private void UpdateMetaLabel()
     {
         if (EditorCanvas.BaseFrame is not { } f) return;
-        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {_settings.ActiveImageProfile.ShortLabel}";
+        bool hasAlpha = false;
+        for (int i = 3; i < f.Pixels.Length; i += 4)
+        {
+            if (f.Pixels[i] < 255) { hasAlpha = true; break; }
+        }
+        string alphaTag = hasAlpha ? "RGBA alpha" : "RGB opaque";
+        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {alphaTag}  ·  {_settings.ActiveImageProfile.ShortLabel}";
     }
 
     private void OnDockClick(object sender, RoutedEventArgs e)
@@ -501,6 +507,7 @@ public partial class AnnotationEditorWindow : Window
 
     private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(_zoom * 1.18);
     private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(_zoom * 0.85);
+    private void OnZoomActualClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
     private void OnZoomFitClick(object sender, RoutedEventArgs e) => FitToViewport();
 
     private void FitToViewport()
@@ -513,11 +520,12 @@ public partial class AnnotationEditorWindow : Window
 
     private void SetZoom(double newZoom)
     {
-        _zoom = Math.Clamp(newZoom, 0.2, 4.0);
+        _zoom = Math.Clamp(newZoom, 0.2, 6.0);
         ZoomTransform.ScaleX = _zoom;
         ZoomTransform.ScaleY = _zoom;
-        bool exact1To1 = Math.Abs(_zoom - 1.0) < 0.001;
-        RenderOptions.SetBitmapScalingMode(EditorCanvas, exact1To1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        // Pixel-inspection sharpness at exact 100% AND >= 200% zoom!
+        bool crispPixels = Math.Abs(_zoom - 1.0) < 0.001 || _zoom >= 2.0;
+        RenderOptions.SetBitmapScalingMode(EditorCanvas, crispPixels ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         ZoomText.Text = $"{Math.Round(_zoom * 100)}%";
     }
 

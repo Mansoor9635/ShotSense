@@ -154,7 +154,11 @@ public partial class CaptureOverlayWindow : Window
             btn.Background = active ? accent : System.Windows.Media.Brushes.Transparent;
             btn.Foreground = active ? onAccent : primary;
             if (btn.Content is TextBlock tb)
+            {
                 tb.Foreground = active ? onAccent : primary;
+                if (string.Equals(btn.Tag as string, "RecordMp4", StringComparison.OrdinalIgnoreCase))
+                    tb.Text = _mode == CaptureMode.RecordGif ? "Record GIF" : "Record";
+            }
         }
     }
 
@@ -197,16 +201,18 @@ public partial class CaptureOverlayWindow : Window
         var pos = e.GetPosition(RootGrid);
         if (_isDragging)
         {
-            double x = Math.Min(_dragStartDip.X, pos.X);
-            double y = Math.Min(_dragStartDip.Y, pos.Y);
-            double w = Math.Abs(pos.X - _dragStartDip.X);
-            double h = Math.Abs(pos.Y - _dragStartDip.Y);
-
+            double dx = pos.X - _dragStartDip.X;
+            double dy = pos.Y - _dragStartDip.Y;
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
-                double side = Math.Max(w, h);
-                w = side; h = side;
+                double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                dx = dx < 0 ? -side : side;
+                dy = dy < 0 ? -side : side;
             }
+            double x = Math.Min(_dragStartDip.X, _dragStartDip.X + dx);
+            double y = Math.Min(_dragStartDip.Y, _dragStartDip.Y + dy);
+            double w = Math.Abs(dx);
+            double h = Math.Abs(dy);
 
             _selectionDip = new Rect(x, y, w, h);
             UpdateSelectionVisuals(_selectionDip);
@@ -256,7 +262,7 @@ public partial class CaptureOverlayWindow : Window
         var pos = e.GetPosition(RootGrid);
         double dragDist = (pos - _dragStartDip).Length;
 
-        if (dragDist < 6 && _hoveredWindow is not null)
+        if (dragDist < 2 && _hoveredWindow is not null && (_mode == CaptureMode.Window || _mode == CaptureMode.Region || _mode == CaptureMode.Ocr))
         {
             _selectionDip = new Rect(
                 (_hoveredWindow.Bounds.Left - _virtualBounds.Left) / _dpiScaleX,
@@ -264,7 +270,7 @@ public partial class CaptureOverlayWindow : Window
                 _hoveredWindow.Bounds.Width / _dpiScaleX,
                 _hoveredWindow.Bounds.Height / _dpiScaleY);
         }
-        else if (_selectionDip.IsEmpty || _selectionDip.Width < 8 || _selectionDip.Height < 8)
+        else if (_selectionDip.IsEmpty || _selectionDip.Width <= 0 || _selectionDip.Height <= 0)
         {
             _selectionDip = Rect.Empty;
             UpdateScrim(Rect.Empty);
@@ -291,7 +297,7 @@ public partial class CaptureOverlayWindow : Window
     private void FinalizeSelection()
     {
         var screenRect = DipToScreenRect(_selectionDip);
-        if (screenRect.Width < 4 || screenRect.Height < 4) return;
+        if (screenRect.Width < 1 || screenRect.Height < 1) return;
 
         var captured = _virtualFrame.Crop(
             screenRect.Left - _virtualBounds.Left,
@@ -839,8 +845,17 @@ public partial class CaptureOverlayWindow : Window
 
     private void UpdateLoupe(System.Windows.Point dipPos)
     {
-        int cx = Math.Clamp((int)Math.Floor(dipPos.X * _dpiScaleX), 0, _virtualFrame.Width - 1);
-        int cy = Math.Clamp((int)Math.Floor(dipPos.Y * _dpiScaleY), 0, _virtualFrame.Height - 1);
+        int cx, cy;
+        if (Win32Native.GetCursorPos(out var cur))
+        {
+            cx = Math.Clamp(cur.X - _virtualBounds.Left, 0, _virtualFrame.Width - 1);
+            cy = Math.Clamp(cur.Y - _virtualBounds.Top, 0, _virtualFrame.Height - 1);
+        }
+        else
+        {
+            cx = Math.Clamp((int)Math.Floor(dipPos.X * _dpiScaleX), 0, _virtualFrame.Width - 1);
+            cy = Math.Clamp((int)Math.Floor(dipPos.Y * _dpiScaleY), 0, _virtualFrame.Height - 1);
+        }
 
         for (int dy = -LoupeRadius; dy <= LoupeRadius; dy++)
         {

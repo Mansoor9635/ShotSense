@@ -260,7 +260,7 @@ public partial class App : System.Windows.Application
             }
         }
 
-        static void SnapWindow(Window win, string pngPath)
+        static void SnapWindow(Window win, string pngPath, bool useScreenGdi = false)
         {
             win.UpdateLayout();
             Win32Native.DwmFlush();
@@ -268,6 +268,21 @@ public partial class App : System.Windows.Application
             var src = PresentationSource.FromVisual(win);
             double dpiX = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
             double dpiY = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            if (!useScreenGdi)
+            {
+                int rw = Math.Max(10, (int)Math.Ceiling(win.ActualWidth * dpiX));
+                int rh = Math.Max(10, (int)Math.Ceiling(win.ActualHeight * dpiY));
+                var dv = new System.Windows.Media.DrawingVisual();
+                using (var dc = dv.RenderOpen())
+                {
+                    var bg = win.TryFindResource("Brush.Window") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Black;
+                    dc.DrawRectangle(bg, null, new Rect(0, 0, win.ActualWidth, win.ActualHeight));
+                    dc.DrawRectangle(new System.Windows.Media.VisualBrush(win), null, new Rect(0, 0, win.ActualWidth, win.ActualHeight));
+                }
+                var rtb = FrameBitmapBridge.RenderVisual(dv, rw, rh);
+                FrameBitmapBridge.SavePng(rtb, pngPath);
+                return;
+            }
             int x = (int)Math.Round(win.Left * dpiX);
             int y = (int)Math.Round(win.Top * dpiY);
             int w = Math.Max(10, (int)Math.Round(win.ActualWidth * dpiX));
@@ -291,7 +306,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.0.7", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.1.0", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -316,7 +331,9 @@ public partial class App : System.Windows.Application
             tabSettingsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpFrames(450);
             SnapWindow(hub, Path.Combine(outDir, "03_hub_settings_dark.png"));
-            log.Add("03_SettingsDark=CAPTURED");
+            var tabInd = (System.Windows.Controls.Border)hub.FindName("TabIndicator");
+            var tabTx = (System.Windows.Media.TranslateTransform)hub.FindName("TabIndicatorTransform");
+            log.Add($"03_SettingsDark=CAPTURED (TabIndX={tabTx.X:0.0}, TabIndMargin={tabInd.Margin.Left:0.0}, CapVis={((UIElement)hub.FindName("CaptureTabView")).Visibility}, SetVis={((UIElement)hub.FindName("SettingsTabView")).Visibility})");
 
             // 4. Open ColorPalettePickerDialog via REAL ShowDialog(), verify Apply & Save button is fully visible INSIDE window bounds!
             bool applyHit = false;
@@ -391,23 +408,50 @@ public partial class App : System.Windows.Application
             var reloadedLight = AppSettings.Load(tempSettingsPath);
             log.Add($"LightMode_ThemeMode={reloadedLight.ThemeMode}, Window={reloadedLight.CustomPalette.Window}, Accent={reloadedLight.CustomPalette.Accent}");
 
-            // 6. Capture scrolled Settings showing 4K resolution selector + larger readable fonts + Quick Menu shortcut presets!
+            // 6. Capture scrolled Settings showing Global Quality Profile pills + Native 1:1 default + collapsible Advanced Expander!
             var settingsScroller = (System.Windows.Controls.ScrollViewer)hub.FindName("SettingsTabView");
             settingsScroller.ScrollToVerticalOffset(760);
             PumpFrames(320);
             SnapWindow(hub, Path.Combine(outDir, "15_hub_settings_quality_4k.png"));
-            settingsScroller.ScrollToVerticalOffset(1320);
+            var advExp = (System.Windows.Controls.Expander)hub.FindName("AdvancedQualityExpander");
+            advExp.IsExpanded = true;
+            PumpFrames(280);
+            SnapWindow(hub, Path.Combine(outDir, "16_hub_settings_quality_expanded.png"));
+            settingsScroller.ScrollToVerticalOffset(1520);
             PumpFrames(300);
             SnapWindow(hub, Path.Combine(outDir, "08_hub_settings_quickmenu.png"));
+
+            // 6b. Capture live Studio Editor (AnnotationEditorWindow) with real pixel metadata & 1:1/Fit zoom controls!
+            var sampleFrame = new CaptureFrame(640, 400);
+            for (int y = 0; y < 400; y++)
+                for (int x = 0; x < 640; x++)
+                    sampleFrame.SetPixel(x, y, (byte)(30 + x / 4), (byte)(45 + y / 3), 90, 255);
+            var editor = new Windows.AnnotationEditorWindow(sampleFrame, null, settings, ext => Path.Combine(outDir, $"studio.{ext}"), (_, _) => { });
+            editor.Show();
+            PumpFrames(450);
+            SnapWindow(editor, Path.Combine(outDir, "17_studio_editor_native.png"));
+            try { editor.Close(); } catch { }
+
+            // 6c. Capture live OCR Result Window (OcrResultWindow) with Retry button & rounded chrome!
+            var ocrSample = new ShotSense.Core.Ocr.OcrExtractionResult(
+                "ShotSense Precision OCR 2026\nLine two verified offline.",
+                "en-US",
+                [new ShotSense.Core.Ocr.OcrLineResult("ShotSense Precision OCR 2026", [new ShotSense.Core.Ocr.OcrWordBox("ShotSense", 0, 0, 80, 20)])],
+                1.0);
+            var ocrWin = new Windows.OcrResultWindow(sampleFrame, ocrSample, settings, _ => { });
+            ocrWin.Show();
+            PumpFrames(400);
+            SnapWindow(ocrWin, Path.Combine(outDir, "18_ocr_result_window.png"));
+            try { ocrWin.Close(); } catch { }
 
             // 7. Test QuickActionMenuWindow with floating bubble hidden in Light + Custom Orange mode!
             var quickMenuLight = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
             quickMenuLight.Show();
             PumpFrames(450);
-            SnapWindow(quickMenuLight, Path.Combine(outDir, "07_quick_menu_popup.png"));
+            SnapWindow(quickMenuLight, Path.Combine(outDir, "07_quick_menu_popup.png"), useScreenGdi: true);
             quickMenuLight.HighlightActionForPreview("Ocr");
             PumpFrames(260);
-            SnapWindow(quickMenuLight, Path.Combine(outDir, "07b_quick_menu_light_active.png"));
+            SnapWindow(quickMenuLight, Path.Combine(outDir, "07b_quick_menu_light_active.png"), useScreenGdi: true);
             try { quickMenuLight.Close(); } catch { }
 
             // 8. Switch back to default Midnight Teal Dark mode & capture Quick Menu at 0% (Opaque), 16% (Default), 55%, and 100% (Transparent)!
@@ -419,22 +463,22 @@ public partial class App : System.Windows.Application
             var quickMenuDark = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });
             quickMenuDark.Show();
             PumpFrames(450);
-            SnapWindow(quickMenuDark, Path.Combine(outDir, "09_quick_menu_dark_idle.png"));
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "09_quick_menu_dark_idle.png"), useScreenGdi: true);
             quickMenuDark.HighlightActionForPreview("RecordMp4");
             PumpFrames(300);
-            SnapWindow(quickMenuDark, Path.Combine(outDir, "10_quick_menu_dark_hover.png"));
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "10_quick_menu_dark_hover.png"), useScreenGdi: true);
 
             // Test Transparency Slider LIVE (0% = Opaque, 55% = Glass, 100% = Completely Transparent)
             var tSlider = (System.Windows.Controls.Slider)hub.FindName("GlassTransparencySlider");
             tSlider.Value = 0;
             PumpFrames(300);
-            SnapWindow(quickMenuDark, Path.Combine(outDir, "11_quick_menu_0_opaque.png"));
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "11_quick_menu_0_opaque.png"), useScreenGdi: true);
             tSlider.Value = 55;
             PumpFrames(300);
-            SnapWindow(quickMenuDark, Path.Combine(outDir, "12_quick_menu_55_glass.png"));
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "12_quick_menu_55_glass.png"), useScreenGdi: true);
             tSlider.Value = 100;
             PumpFrames(300);
-            SnapWindow(quickMenuDark, Path.Combine(outDir, "13_quick_menu_100_transparent.png"));
+            SnapWindow(quickMenuDark, Path.Combine(outDir, "13_quick_menu_100_transparent.png"), useScreenGdi: true);
 
             // Check settings persistence of slider value & capture Settings Appearance view showing slider!
             tSlider.Value = 42;

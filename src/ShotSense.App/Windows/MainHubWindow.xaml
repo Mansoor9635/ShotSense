@@ -530,6 +530,7 @@
                                 <Slider x:Name="GlassTransparencySlider"
                                         Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                                         ToolTip="0% = completely opaque · 100% = completely transparent"
+                                        AutomationProperties.Name="Liquid glass transparency percentage"
                                         ValueChanged="OnGlassTransparencyChanged" />
                                 <Grid Margin="0,3,0,0">
                                     <TextBlock Text="Opaque (0%)" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Left" />
@@ -578,52 +579,78 @@
                 <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="Screenshot capture resolution defaults to 4K UHD (3840×2160 on 16:9 displays). Displays already at 4K+ stay 1:1 native; lower-resolution displays upscale via parallel Catmull-Rom bicubic resampling. Choose Native 1:1 for zero resampling. Bit-exact lossless formats: PNG, TIFF, BMP, Blackout redaction, and Scroll native BGRA."
+                        <TextBlock Text="Global quality profile" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,7" />
+                        <UniformGrid Columns="3" Margin="0,0,-8,8">
+                            <Button x:Name="BtnQualityMax" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
+                                    Tag="MaxFidelity" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Maximum Fidelity quality profile">
+                                <TextBlock Text="Maximum Fidelity" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            </Button>
+                            <Button x:Name="BtnQualityBalanced" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
+                                    Tag="Balanced" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Balanced quality profile">
+                                <TextBlock Text="Balanced" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            </Button>
+                            <Button x:Name="BtnQualityCompact" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
+                                    Tag="Compact" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Compact quality profile">
+                                <TextBlock Text="Compact" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            </Button>
+                        </UniformGrid>
+                        <TextBlock x:Name="GlobalQualityDesc"
+                                   Text="Native 1:1 physical pixels, lossless PNG, zero unnecessary resampling, highest practical video/GIF/OCR fidelity. H.264 MP4, 8-bit GIF89a, and JPEG are inherently lossy formats."
                                    FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="19" />
 
-                        <!-- Prominent Screenshot Resolution Setting (Default: 4K UHD) -->
+                        <!-- Prominent Screenshot Resolution Setting (Default: Native 1:1 physical pixels) -->
                         <StackPanel Margin="0,0,0,14">
                             <TextBlock Text="Screenshot capture resolution" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,5" />
-                            <ComboBox x:Name="ResolutionQualityBox" SelectionChanged="OnResolutionPresetChanged" />
+                            <ComboBox x:Name="ResolutionQualityBox" SelectionChanged="OnResolutionPresetChanged" AutomationProperties.Name="Screenshot capture resolution" />
                         </StackPanel>
 
-                        <UniformGrid Columns="2" Margin="0,0,-12,0">
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="ImageQualityBox" />
+                        <Expander x:Name="AdvancedQualityExpander" IsExpanded="False" Margin="0,0,0,14"
+                                  AutomationProperties.Name="Advanced per-feature quality controls">
+                            <Expander.Header>
+                                <TextBlock Text="Advanced per-feature controls (format, capture engine, MP4, GIF, OCR, scroll)"
+                                           FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                            </Expander.Header>
+                            <StackPanel>
+                                <UniformGrid Columns="2" Margin="0,0,-12,0">
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="ImageQualityBox" AutomationProperties.Name="Image export format and quality" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="Capture engine (desktop source)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="CaptureQualityBox" AutomationProperties.Name="Capture engine" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="MP4 screen recording (H.264, lossy)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="Mp4QualityBox" AutomationProperties.Name="MP4 recording quality" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="GIF screen recording (GIF89a 8-bit, lossy)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="GifQualityBox" AutomationProperties.Name="GIF recording quality" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="Scrolling screenshots" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="ScrollQualityBox" AutomationProperties.Name="Scrolling capture quality" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="OCR text extraction" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="OcrQualityBox" AutomationProperties.Name="OCR quality" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="Redaction &amp; blur default" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="RedactDefaultBox" AutomationProperties.Name="Default redaction mode" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,14">
+                                        <TextBlock Text="Recent previews (thumbnails)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="ThumbnailQualityBox" AutomationProperties.Name="Thumbnail preview quality" />
+                                    </StackPanel>
+                                </UniformGrid>
                             </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="Capture engine (desktop source)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CaptureQualityBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="MP4 screen recording (H.264)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="Mp4QualityBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="GIF screen recording (GIF89a 8-bit)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="GifQualityBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="Scrolling screenshots" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="ScrollQualityBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="OCR text extraction" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="OcrQualityBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="Redaction &amp; blur default" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="RedactDefaultBox" />
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,14">
-                                <TextBlock Text="Recent previews (thumbnails)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="ThumbnailQualityBox" />
-                            </StackPanel>
-                        </UniformGrid>
+                        </Expander>
 
                         <CheckBox x:Name="ChkPreserveDpi" Style="{StaticResource ToggleSwitch}" FontSize="13.5"
-                                  Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" Margin="0,4,0,0" />
+                                  Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" Margin="0,2,0,0"
+                                  AutomationProperties.Name="Tag exports with physical monitor DPI metadata" />
                     </StackPanel>
                 </Border>
 
@@ -718,7 +745,7 @@
                     <StackPanel>
                         <Grid Margin="0,0,0,12">
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.0.7" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.1.0" FontSize="15" FontWeight="SemiBold" />
                                 <TextBlock x:Name="UpdateStatusText" Text="Updates download and install the Inno Setup package directly in place."
                                            FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,3,0,0" TextWrapping="Wrap" />
                             </StackPanel>
@@ -752,7 +779,7 @@
             <Grid>
                 <TextBlock x:Name="FooterStatusText" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}"
                            VerticalAlignment="Center" Text="Ready · Global hotkeys active in tray" />
-                <TextBlock Text="v1.0.7 · Local &amp; offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
+                <TextBlock Text="v1.1.0 · Local &amp; offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
                            Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
         </Border>

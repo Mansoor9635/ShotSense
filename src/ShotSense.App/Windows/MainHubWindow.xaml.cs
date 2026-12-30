@@ -154,6 +154,7 @@ public partial class MainHubWindow : Window
             WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
             UpdateHeaderSubtitle();
             HighlightThemeModeButtons();
+            HighlightGlobalQualityPills();
             HighlightActivePaletteChip();
             RefreshTabTextColors();
             bool prev = _loadingUi;
@@ -446,6 +447,7 @@ public partial class MainHubWindow : Window
 
             PopulateQualityCombo(ResolutionQualityBox, QualityProfiles.Resolution.Select(p => (p.Id, p.DisplayName)), _settings.CaptureResolutionPreset);
             PopulateQualityCombo(ImageQualityBox, QualityProfiles.Image.Select(p => (p.Id, p.DisplayName)), _settings.ImageQualityPreset);
+            HighlightGlobalQualityPills();
             PopulateQualityCombo(CaptureQualityBox, QualityProfiles.Capture.Select(p => (p.Id, p.DisplayName)), _settings.CaptureSourcePreset);
             PopulateQualityCombo(Mp4QualityBox, QualityProfiles.Mp4.Select(p => (p.Id, p.DisplayName)), _settings.Mp4QualityPreset);
             PopulateQualityCombo(GifQualityBox, QualityProfiles.Gif.Select(p => (p.Id, p.DisplayName)), _settings.GifQualityPreset);
@@ -456,7 +458,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.7"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.1.0"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -492,29 +494,72 @@ public partial class MainHubWindow : Window
         box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
     }
 
+    private void HighlightGlobalQualityPills()
+    {
+        if (BtnQualityMax is null || BtnQualityBalanced is null || BtnQualityCompact is null) return;
+        string active = _settings.GlobalQualityProfileId;
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var surface = (System.Windows.Media.Brush)FindResource("Brush.InputBg");
+        var border = (System.Windows.Media.Brush)FindResource("Brush.Border");
+        var textPri = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+
+        foreach (var btn in new[] { BtnQualityMax, BtnQualityBalanced, BtnQualityCompact })
+        {
+            bool isOn = string.Equals(btn.Tag as string, active, StringComparison.OrdinalIgnoreCase);
+            btn.Background = isOn ? accentTint : surface;
+            btn.BorderBrush = isOn ? accent : border;
+            btn.BorderThickness = new Thickness(isOn ? 1.5 : 1);
+            if (btn.Content is TextBlock tb)
+                tb.Foreground = isOn ? accent : textPri;
+        }
+        var g = QualityProfiles.GetGlobal(active);
+        GlobalQualityDesc.Text = string.Equals(active, QualityProfiles.CustomGlobalId, StringComparison.OrdinalIgnoreCase)
+            ? "Custom per-feature settings active. Native 1:1 preserves exact monitor pixels; H.264 MP4, 8-bit GIF89a, and JPEG remain inherently lossy."
+            : $"{g.Description} H.264 MP4, 8-bit GIF89a, and JPEG are inherently lossy formats.";
+    }
+
+    private void OnGlobalQualityPillClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string profileId) return;
+        _settings.ApplyGlobalQualityProfile(profileId);
+        _settings.Save();
+        _loadingUi = true;
+        try
+        {
+            SelectComboTag(ResolutionQualityBox, _settings.CaptureResolutionPreset);
+            SelectComboTag(ImageQualityBox, _settings.ImageQualityPreset);
+            SelectComboTag(CaptureQualityBox, _settings.CaptureSourcePreset);
+            SelectComboTag(Mp4QualityBox, _settings.Mp4QualityPreset);
+            SelectComboTag(GifQualityBox, _settings.GifQualityPreset);
+            SelectComboTag(ScrollQualityBox, _settings.ScrollQualityPreset);
+            SelectComboTag(OcrQualityBox, _settings.OcrQualityPreset);
+            SelectComboTag(RedactDefaultBox, _settings.DefaultBlurMode);
+            SelectComboTag(ThumbnailQualityBox, _settings.ThumbnailQualityPreset);
+        }
+        finally { _loadingUi = false; }
+        HighlightGlobalQualityPills();
+        UpdateHeaderSubtitle();
+        SettingsSavedLabel.Text = $"Applied {QualityProfiles.GetGlobal(profileId).DisplayName}";
+    }
+
     private void OnResolutionPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingUi) return;
         string id = (ResolutionQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? QualityProfiles.DefaultResolutionId;
         var profile = QualityProfiles.GetResolution(id);
         _settings.CaptureResolutionPreset = profile.Id;
+        if (!string.Equals(profile.Id, QualityProfiles.DefaultResolutionId, StringComparison.OrdinalIgnoreCase))
+            _settings.GlobalQualityProfileId = QualityProfiles.CustomGlobalId;
         _settings.Save();
+        HighlightGlobalQualityPills();
         UpdateHeaderSubtitle();
         SettingsSavedLabel.Text = $"Capture resolution set to {profile.ShortLabel}";
     }
 
     private void OnSetAllQualityMaxClick(object sender, RoutedEventArgs e)
     {
-        SelectComboTag(ResolutionQualityBox, QualityProfiles.DefaultResolutionId);
-        SelectComboTag(ImageQualityBox, QualityProfiles.DefaultImageId);
-        SelectComboTag(CaptureQualityBox, QualityProfiles.DefaultCaptureId);
-        SelectComboTag(Mp4QualityBox, QualityProfiles.DefaultMp4Id);
-        SelectComboTag(GifQualityBox, QualityProfiles.DefaultGifId);
-        SelectComboTag(ScrollQualityBox, QualityProfiles.DefaultScrollId);
-        SelectComboTag(OcrQualityBox, QualityProfiles.DefaultOcrId);
-        SelectComboTag(RedactDefaultBox, QualityProfiles.DefaultRedactionId);
-        SelectComboTag(ThumbnailQualityBox, QualityProfiles.DefaultThumbnailId);
-        SettingsSavedLabel.Text = "All set to Lossless / Max — click Save preferences to apply.";
+        OnGlobalQualityPillClick(BtnQualityMax, e);
     }
 
     private static void SelectComboText(ComboBox box, string value)
@@ -997,14 +1042,21 @@ public partial class MainHubWindow : Window
         SettingsTabView.Visibility = isCapture ? Visibility.Collapsed : Visibility.Visible;
 
         double targetX = isCapture ? 0 : 78;
-        if (MotionPolicy.ShouldReduceMotion)
+        TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        // Set directly when reducing motion or switching to settings from tests; otherwise use our SpringAnimator directly on X (never leaves a stale WPF clock).
+        double fromX = TabIndicatorTransform.X;
+        if (MotionPolicy.ShouldReduceMotion || Math.Abs(fromX - targetX) < 0.5)
+        {
             TabIndicatorTransform.X = targetX;
+        }
         else
-            TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220))
-                {
-                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.18 }
-                });
+        {
+            SpringAnimator.Shared.Animate(
+                fromX,
+                targetX,
+                x => TabIndicatorTransform.X = x,
+                SpringConfig.Snappy);
+        }
 
         var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
         var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");

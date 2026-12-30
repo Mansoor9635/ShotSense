@@ -82,22 +82,52 @@ public sealed record RedactionQualityProfile(
     string DisplayName,
     string ShortLabel);
 
+public sealed record GlobalQualityProfile(
+    string Id,
+    string DisplayName,
+    string Description,
+    string ImageId,
+    string ResolutionId,
+    string CaptureId,
+    string Mp4Id,
+    string GifId,
+    string ScrollId,
+    string OcrId,
+    string RedactionId,
+    string ThumbnailId);
+
 /// <summary>
 /// Central immutable catalog of quality & fidelity presets for every ShotSense feature.
-/// Every feature defaults to its highest / lossless profile possible with zero external codecs.
-/// Formats that are inherently lossy (JPEG, H.264 MP4, 8-bit GIF89a) are explicitly labelled honestly.
+/// Defaults to Maximum Fidelity: native 1:1 physical pixels, lossless PNG, no unnecessary resampling,
+/// and highest practical encoding quality. Inherently lossy formats (JPEG, H.264 MP4, 8-bit GIF89a)
+/// are explicitly labelled honestly.
 /// </summary>
 public static class QualityProfiles
 {
+    public const string DefaultGlobalId = "MaxFidelity";
+    public const string CustomGlobalId = "Custom";
     public const string DefaultImageId = "PngLossless";
     public const string DefaultCaptureId = "AutoMax";
-    public const string DefaultResolutionId = "Uhd4K";
+    public const string DefaultResolutionId = "Native";
     public const string DefaultMp4Id = "Max";
     public const string DefaultGifId = "Max";
     public const string DefaultScrollId = "LosslessMax";
     public const string DefaultOcrId = "Max";
     public const string DefaultRedactionId = "Blackout";
     public const string DefaultThumbnailId = "Max";
+
+    public static readonly IReadOnlyList<GlobalQualityProfile> Global =
+    [
+        new("MaxFidelity", "Maximum Fidelity (Recommended)",
+            "Native 1:1 physical pixels, lossless PNG, zero unnecessary resampling, highest practical video/GIF/OCR fidelity.",
+            "PngLossless", "Native", "AutoMax", "Max", "Max", "LosslessMax", "Max", "Blackout", "Max"),
+        new("Balanced", "Balanced",
+            "Native 1:1 dimensions, lossless PNG screenshots, smaller high-quality recordings and faster OCR/previews.",
+            "PngLossless", "Native", "AutoMax", "High", "High", "High", "High", "Blackout", "Balanced"),
+        new("Compact", "Compact",
+            "Native 1:1 dimensions preserved, lossy JPEG q=85 (may soften UI text edges) and compact recordings.",
+            "Jpeg85", "Native", "AutoMax", "Compact", "Compact", "Balanced", "Native", "Blackout", "Balanced")
+    ];
 
     public static readonly IReadOnlyList<ImageQualityProfile> Image =
     [
@@ -119,10 +149,10 @@ public static class QualityProfiles
 
     public static readonly IReadOnlyList<CaptureResolutionProfile> Resolution =
     [
-        new("Uhd4K", 3840, "4K UHD · 3840 px target (native on 4K; Catmull-Rom upscale on lower displays)", "4K UHD"),
-        new("Qhd1440p", 2560, "2K / QHD · 2560 px target (native or Catmull-Rom)", "2K QHD"),
-        new("Fhd1080p", 1920, "Full HD · 1920 px target (native or Catmull-Rom)", "1080p"),
-        new("Native", 0, "Native 1:1 · exact monitor pixels (no resampling)", "Native 1:1")
+        new("Native", 0, "Native 1:1 · exact monitor pixels (recommended — zero resampling)", "Native 1:1"),
+        new("Uhd4K", 3840, "4K UHD target · 3840 px (Catmull-Rom upscale on lower displays — no new detail)", "4K upscale"),
+        new("Qhd1440p", 2560, "2K / QHD target · 2560 px (Catmull-Rom upscale on lower displays)", "2K upscale"),
+        new("Fhd1080p", 1920, "Full HD target · 1920 px (Catmull-Rom upscale on lower displays)", "1080p upscale")
     ];
 
     // Windows Media Foundation inbox H.264 MFT is inherently lossy; Max pushes High Profile + Quality RC=100 + 50 Mbps @ 60 fps.
@@ -176,6 +206,32 @@ public static class QualityProfiles
 
     public static CaptureQualityProfile GetCapture(string? id) =>
         Capture.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Capture[0];
+
+    public static GlobalQualityProfile GetGlobal(string? id) =>
+        Global.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Global[0];
+
+    /// <summary>
+    /// Computes resolution- and frame-rate-aware H.264 target bitrate (kbps) scaled cleanly from bits-per-pixel-per-frame
+    /// so tiny region clips stay lean while 1440p/4K 60fps captures avoid blocking and text ringing.
+    /// </summary>
+    public static int ComputeRecommendedMp4BitrateKbps(int width, int height, int fps, Mp4QualityProfile profile)
+    {
+        double w = Math.Max(16, width);
+        double h = Math.Max(16, height);
+        double rate = Math.Clamp(fps, 10, 60);
+        double bpp = profile.Id switch
+        {
+            "Max" => 0.40,
+            "Ultra" => 0.22,
+            "High" => 0.16,
+            "Balanced" => 0.10,
+            _ => 0.06
+        };
+        double scaledKbps = (w * h * rate * bpp) / 1000.0;
+        int floorKbps = Math.Max(1000, profile.BitrateKbps / 10);
+        int ceilingKbps = Math.Max(profile.BitrateKbps, width >= 3000 ? 80000 : profile.BitrateKbps);
+        return (int)Math.Clamp(Math.Round(scaledKbps), floorKbps, ceilingKbps);
+    }
 
     public static CaptureResolutionProfile GetResolution(string? id) =>
         Resolution.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Resolution[0];

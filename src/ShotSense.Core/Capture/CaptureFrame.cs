@@ -260,7 +260,8 @@ public sealed unsafe class CaptureFrame
                 lut[bits] = 0;
                 continue;
             }
-            // Preserve crisp SDR [0..1] 1:1 while smoothly rolling off HDR highlights >1.0 via Reinhard shoulder
+            // Preserve crisp SDR [0..1.0] 1:1 so #FFFFFF desktop white stays exact 255 (never greyed out).
+            // Extended HDR values > 1.0 clamp to sRGB peak (255); output is tone-mapped SDR sRGB, not native HDR.
             float mapped = linear <= 1.0f ? linear : 1.0f;
             float srgb = mapped <= 0.0031308f
                 ? mapped * 12.92f

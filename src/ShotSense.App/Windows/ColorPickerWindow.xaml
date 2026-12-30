@@ -50,7 +50,9 @@
                 </Grid>
 
                 <TextBlock x:Name="HslText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
-                           FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,6" Text="hsl(208°, 100%, 38%)" />
+                           FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,2" Text="hsl(208°, 100%, 38%)" />
+                <TextBlock x:Name="HsvCoordText" FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
+                           FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,6" Text="hsv(208°, 100%, 75%) · 0,0" />
 
                 <!-- WCAG AA/AAA Contrast Pass/Fail Badges -->
                 <Grid>
@@ -59,14 +61,17 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border x:Name="WcagWhiteBadge" Grid.Column="0" CornerRadius="6" Padding="6,3" Margin="0,0,3,0">
-                        <TextBlock x:Name="WcagWhiteText" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                        <TextBlock x:Name="WcagWhiteText" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
                                    Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" Text="W 4.9 AA" />
                     </Border>
                     <Border x:Name="WcagBlackBadge" Grid.Column="1" CornerRadius="6" Padding="6,3" Margin="3,0,0,0">
-                        <TextBlock x:Name="WcagBlackText" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                        <TextBlock x:Name="WcagBlackText" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
                                    Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" Text="B 4.3 Fail" />
                     </Border>
                 </Grid>
+                <TextBlock x:Name="WcagLargeText" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Brush.TextMuted}"
+                           HorizontalAlignment="Center" Margin="0,4,0,0" Text="Large text (≥3:1): W Pass · B Pass" />
             </StackPanel>
         </Border>
 

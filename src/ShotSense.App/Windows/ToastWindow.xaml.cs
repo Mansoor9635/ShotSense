@@ -79,7 +79,7 @@ public partial class ToastWindow : Window
             // Never steal focus or appear in Alt+Tab or screenshots/recordings!
             int ex = Win32Native.GetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE);
             Win32Native.SetWindowLongW(hwnd, Win32Native.GWL_EXSTYLE, ex | Win32Native.WS_EX_NOACTIVATE | Win32Native.WS_EX_TOOLWINDOW);
-            WindowBackdropService.Apply(this, BackdropKind.TransientAcrylic, _settings, excludeFromCapture: true);
+            WindowBackdropService.Apply(this, BackdropKind.None, _settings, excludeFromCapture: true);
 
             SpringAnimator.Shared.SpringPopIn(Card, fromScale: 0.88, offsetY: 16, config: SpringConfig.FloatingToolbar);
             _autoCloseTimer.Start();

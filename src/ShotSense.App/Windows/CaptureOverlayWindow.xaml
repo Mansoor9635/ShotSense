@@ -68,13 +68,13 @@
                 <!-- Subtle HLSL liquid refraction sheen -->
                 <Border CornerRadius="16" Background="{DynamicResource Brush.GlassSheen}" IsHitTestVisible="False" />
                 <StackPanel x:Name="ModeButtonsPanel" Orientation="Horizontal">
-                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Region" Click="OnModeSwitchClick" ToolTip="Region Capture">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Region" Click="OnModeSwitchClick" ToolTip="Region Capture" AutomationProperties.Name="Region capture mode">
                         <TextBlock Text="Region" FontSize="11.5" FontWeight="Medium" />
                     </Button>
-                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Window" Click="OnModeSwitchClick" ToolTip="Window Capture">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Window" Click="OnModeSwitchClick" ToolTip="Window Capture" AutomationProperties.Name="Window capture mode">
                         <TextBlock Text="Window" FontSize="11.5" FontWeight="Medium" />
                     </Button>
-                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Full" Click="OnModeSwitchClick" ToolTip="Capture Full Screen">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="Full" Click="OnModeSwitchClick" ToolTip="Capture Full Screen" AutomationProperties.Name="Full screen capture mode">
                         <TextBlock Text="Full" FontSize="11.5" FontWeight="Medium" />
                     </Button>
                     <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="10,0" Tag="ScrollRegion" Click="OnModeSwitchClick" ToolTip="Scrolling Capture">
@@ -207,7 +207,7 @@
                                 <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="13" />
                             </Button>
                             <Button x:Name="BtnCopy" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Margin="4,0,2,0"
-                                    ToolTip="Copy &amp; Done (Enter / Ctrl+C)" Click="OnCopyClick">
+                                    ToolTip="Copy &amp; Done (Enter / Ctrl+C)" AutomationProperties.Name="Copy capture to clipboard" Click="OnCopyClick">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
                                                Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />

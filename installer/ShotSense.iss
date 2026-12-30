@@ -2,7 +2,7 @@
 ; Installer-only distribution — compiled from temporary staging folder (no portable version shipped).
 
 #define MyAppName "ShotSense"
-#define MyAppVersion "1.0.7"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Mansoor9635"
 #define MyAppExeName "ShotSense.exe"
 #define MyAppMutex "Local\ShotSense_SingleInstance_Mutex"
