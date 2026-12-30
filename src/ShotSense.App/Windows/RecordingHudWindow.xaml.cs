@@ -28,6 +28,7 @@ public partial class RecordingHudWindow : Window
     private bool _pulseOn = true;
     private bool _stopping;
     private bool _recordingStarted;
+    private bool _compactMode;
 
     public RecordingHudWindow(
         ScreenRecorder recorder,
@@ -185,6 +186,14 @@ public partial class RecordingHudWindow : Window
         return win;
     }
 
+    private void OnCompactToggleClick(object sender, RoutedEventArgs e)
+    {
+        _compactMode = !_compactMode;
+        FormatBadge.Visibility = _compactMode ? Visibility.Collapsed : Visibility.Visible;
+        StatsText.Visibility = _compactMode ? Visibility.Collapsed : Visibility.Visible;
+        BtnPause.Visibility = _compactMode ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void OnPauseClick(object sender, RoutedEventArgs e)
     {
         _recorder.TogglePause();
@@ -192,16 +201,20 @@ public partial class RecordingHudWindow : Window
         FormatBadge.Text = _recorder.IsPaused
             ? "Paused"
             : (_recorder.Format == RecordingFormat.Gif ? $"GIF · {_recorder.QualityLabel}" : $"MP4 · {_recorder.QualityLabel}");
+        System.Windows.Automation.AutomationProperties.SetName(BtnPause, _recorder.IsPaused ? "Resume recording" : "Pause recording");
     }
 
     private async void OnStopClick(object sender, RoutedEventArgs e)
     {
         if (_stopping) return;
         _stopping = true;
+        FormatBadge.Visibility = Visibility.Visible;
+        StatsText.Visibility = Visibility.Visible;
         FormatBadge.Text = _recorder.Format == RecordingFormat.Gif ? "Encoding GIF..." : "Saving MP4...";
         StatsText.Text = "Off-UI";
         BtnPause.IsEnabled = false;
         BtnStop.IsEnabled = false;
+        BtnCompact.IsEnabled = false;
         EncodeProgress.Visibility = Visibility.Visible;
 
         try
@@ -213,9 +226,10 @@ public partial class RecordingHudWindow : Window
         }
         catch (Exception ex)
         {
+            ShotSense.Core.Diagnostics.AppLogger.Error("Recording", "Recording stop/save failed", ex);
             _recorder.Dispose();
             Close();
-            System.Windows.MessageBox.Show($"Recording error: {ex.Message}", "ShotSense", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShotSenseDialog.Show(null, "Recording error", ex.Message, ShotSenseDialogTone.Warning);
             _onCancelled();
         }
     }

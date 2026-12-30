@@ -41,8 +41,26 @@ public partial class QuickBubbleWindow : Window
         Loaded += (_, _) =>
         {
             WindowBackdropService.SetExcludedFromCapture(this, _settings.ExcludeOwnUiFromCapture);
-            PlaceDefaultEdge();
+            RestoreOrPlaceDefault();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         };
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(() => ClampCurrentPositionToWorkArea(save: false));
+
+    private void RestoreOrPlaceDefault()
+    {
+        if (_settings.QuickBubbleX is { } sx && _settings.QuickBubbleY is { } sy &&
+            !double.IsNaN(sx) && !double.IsNaN(sy))
+        {
+            Left = sx;
+            Top = sy;
+            ClampCurrentPositionToWorkArea(save: false);
+            return;
+        }
+        PlaceDefaultEdge();
     }
 
     private void PlaceDefaultEdge()
@@ -52,6 +70,28 @@ public partial class QuickBubbleWindow : Window
         double dpiY = mon.DpiScaleY > 0 ? mon.DpiScaleY : 1.0;
         Left = (mon.WorkRect.Right / dpiX) - Width - 8;
         Top = (mon.WorkRect.Top / dpiY) + (mon.WorkRect.Height / dpiY) * 0.42;
+    }
+
+    private void ClampCurrentPositionToWorkArea(bool save)
+    {
+        var mon = DisplayTopology.GetMonitorInfoForPoint((int)Math.Round(Left + Width / 2), (int)Math.Round(Top + Height / 2));
+        double dpiX = mon.DpiScaleX > 0 ? mon.DpiScaleX : 1.0;
+        double dpiY = mon.DpiScaleY > 0 ? mon.DpiScaleY : 1.0;
+        var (cl, ct) = DisplayTopology.ClampBubblePosition(
+            Left, Top, Width, Height,
+            mon.WorkRect.Left / dpiX,
+            mon.WorkRect.Top / dpiY,
+            mon.WorkRect.Right / dpiX,
+            mon.WorkRect.Bottom / dpiY,
+            margin: 6);
+        Left = cl;
+        Top = ct;
+        if (save)
+        {
+            _settings.QuickBubbleX = cl;
+            _settings.QuickBubbleY = ct;
+            _settings.Save();
+        }
     }
 
     private void OnOrbDown(object sender, MouseButtonEventArgs e)
@@ -92,6 +132,10 @@ public partial class QuickBubbleWindow : Window
         {
             Win32Native.GetCursorPos(out var pt);
             _onSummonMenu(new System.Windows.Point(pt.X, pt.Y));
+        }
+        else
+        {
+            ClampCurrentPositionToWorkArea(save: true);
         }
     }
 

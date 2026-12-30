@@ -79,11 +79,12 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledException += (_, ex) =>
         {
             ex.Handled = true;
-            System.Windows.MessageBox.Show(
-                $"An unexpected error occurred:\n{ex.Exception.Message}",
-                "ShotSense",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            ShotSense.Core.Diagnostics.AppLogger.Error("Dispatcher", "Unhandled UI exception", ex.Exception);
+            ShotSense.App.Windows.ShotSenseDialog.Show(
+                MainWindow,
+                "Unexpected error",
+                ex.Exception.Message,
+                ShotSense.App.Windows.ShotSenseDialogTone.Error);
         };
 
         _controller = new AppController();
@@ -306,7 +307,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.1.0", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.2.0", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -315,9 +316,32 @@ public partial class App : System.Windows.Application
             hub.Activate();
             PumpFrames(650);
 
-            // 1. Capture tab (check NO automatic restore banner, 3D prism, scaled icons)
-            SnapWindow(hub, Path.Combine(outDir, "01_hub_capture.png"));
-            log.Add($"01_HubCapture={hub.ActualWidth:0}x{hub.ActualHeight:0}");
+            // 1. Home destination (no oversized hero banner, clean 6-action strip)
+            SnapWindow(hub, Path.Combine(outDir, "01_hub_home_dark.png"));
+            log.Add($"01_HubHome={hub.ActualWidth:0}x{hub.ActualHeight:0}");
+
+            // 1b. Studio destination
+            var tabStudioBtn = (System.Windows.Controls.Button)hub.FindName("TabStudioBtn");
+            tabStudioBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(320);
+            SnapWindow(hub, Path.Combine(outDir, "01b_hub_studio_dark.png"));
+
+            // 1c. Library destination
+            var tabLibraryBtn = (System.Windows.Controls.Button)hub.FindName("TabLibraryBtn");
+            tabLibraryBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(360);
+            SnapWindow(hub, Path.Combine(outDir, "01c_hub_library_dark.png"));
+
+            // 1d. Tools destination + Interactive WCAG Contrast Inspector
+            var tabToolsBtn = (System.Windows.Controls.Button)hub.FindName("TabToolsBtn");
+            tabToolsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(320);
+            SnapWindow(hub, Path.Combine(outDir, "01d_hub_tools_contrast.png"));
+
+            // Return Home for delete-undo banner check
+            var tabHomeBtn = (System.Windows.Controls.Button)hub.FindName("TabHomeBtn");
+            tabHomeBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(220);
 
             // 2. Delete undo banner (ONLY appears after deleting a file!)
             hub.ShowDeleteUndoBanner("sample_shot.png");
@@ -326,14 +350,13 @@ public partial class App : System.Windows.Application
             hub.HideDeleteUndoBanner();
             log.Add("02_DeleteUndoBanner=CAPTURED");
 
-            // 3. Switch to Settings tab & scroll down to Appearance
+            // 3. Switch to Settings tab
             var tabSettingsBtn = (System.Windows.Controls.Button)hub.FindName("TabSettingsBtn");
             tabSettingsBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpFrames(450);
             SnapWindow(hub, Path.Combine(outDir, "03_hub_settings_dark.png"));
             var tabInd = (System.Windows.Controls.Border)hub.FindName("TabIndicator");
-            var tabTx = (System.Windows.Media.TranslateTransform)hub.FindName("TabIndicatorTransform");
-            log.Add($"03_SettingsDark=CAPTURED (TabIndX={tabTx.X:0.0}, TabIndMargin={tabInd.Margin.Left:0.0}, CapVis={((UIElement)hub.FindName("CaptureTabView")).Visibility}, SetVis={((UIElement)hub.FindName("SettingsTabView")).Visibility})");
+            log.Add($"03_SettingsDark=CAPTURED (TabIndLeft={tabInd.Margin.Left:0.0}, TabIndW={tabInd.Width:0.0}, SetVis={((UIElement)hub.FindName("SettingsOuterView")).Visibility})");
 
             // 4. Open ColorPalettePickerDialog via REAL ShowDialog(), verify Apply & Save button is fully visible INSIDE window bounds!
             bool applyHit = false;
@@ -393,7 +416,7 @@ public partial class App : System.Windows.Application
                                    string.Equals(reloaded.CustomPalette.Accent, "#F97316", StringComparison.OrdinalIgnoreCase);
             log.Add($"ColorPicker_DialogResult={dlgRes}, PersistedPreset={reloaded.ColorPalettePreset}, PersistedAccent={reloaded.CustomPalette.Accent}, OK={persistedOrange}");
 
-            var tabCaptureBtn = (System.Windows.Controls.Button)hub.FindName("TabCaptureBtn");
+            var tabCaptureBtn = (System.Windows.Controls.Button)hub.FindName("TabHomeBtn");
             tabCaptureBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpFrames(450);
             SnapWindow(hub, Path.Combine(outDir, "05_hub_custom_orange_persisted.png"));
@@ -443,6 +466,20 @@ public partial class App : System.Windows.Application
             PumpFrames(400);
             SnapWindow(ocrWin, Path.Combine(outDir, "18_ocr_result_window.png"));
             try { ocrWin.Close(); } catch { }
+
+            // 6d. Capture cohesive themed ShotSenseDialog
+            var themedDlg = new ShotSense.App.Windows.ShotSenseDialog(
+                "Unsaved edits",
+                "You have unexported edits in ShotSense Studio. Would you like to copy the flattened image before closing?",
+                ShotSense.App.Windows.ShotSenseDialogTone.Question,
+                primaryLabel: "Copy & Close",
+                secondaryLabel: "Discard",
+                cancelLabel: "Cancel");
+            themedDlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            themedDlg.Show();
+            PumpFrames(320);
+            SnapWindow(themedDlg, Path.Combine(outDir, "19_shotsense_dialog.png"));
+            try { themedDlg.Close(); } catch { }
 
             // 7. Test QuickActionMenuWindow with floating bubble hidden in Light + Custom Orange mode!
             var quickMenuLight = new Windows.QuickActionMenuWindow(settings, _ => { }, () => { });

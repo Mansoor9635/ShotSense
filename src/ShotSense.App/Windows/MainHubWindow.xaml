@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ShotSense"
-        Width="1040" Height="780" MinWidth="800" MinHeight="620"
+        Width="1120" Height="760" MinWidth="880" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowDrop="True"
@@ -15,90 +15,248 @@
         <WindowChrome CaptionHeight="0" CornerRadius="22" GlassFrameThickness="-1" ResizeBorderThickness="5" />
     </WindowChrome.WindowChrome>
 
+    <Window.Resources>
+        <Style x:Key="NavPillButton" TargetType="Button">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Width" Value="74" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="9">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ActionTile" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Padding" Value="12,11" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="14"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfacePressed}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SettingsNavBtn" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KeyChip" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.InputBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="6,2" />
+        </Style>
+
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="18" />
+        </Style>
+
+        <Style x:Key="LibraryRowContainer" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                                CornerRadius="11" Padding="10,7" SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentTint}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid x:Name="RootShell" UseLayoutRounding="True" SnapsToDevicePixels="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="56" />
+            <RowDefinition Height="52" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="32" />
+            <RowDefinition Height="30" />
         </Grid.RowDefinitions>
 
-        <!-- Clean 56px Header with animated sliding tab indicator -->
+        <!-- Compact 52px Integrated Precision Header -->
         <Border Grid.Row="0" Background="Transparent" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                 MouseLeftButtonDown="OnTitleBarDrag">
-            <Grid Margin="20,0,8,0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="32" Height="32" CornerRadius="13" Background="{DynamicResource Brush.Accent}" Margin="0,0,12,0">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.32" Color="Black" />
-                        </Border.Effect>
-                        <TextBlock Text="S" FontFamily="{StaticResource Font.Display}" FontSize="17" FontWeight="Bold"
+            <Grid Margin="18,0,8,0">
+                <!-- Left: Identity -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource Brush.Accent}" Margin="0,0,10,0">
+                        <TextBlock Text="S" FontFamily="{StaticResource Font.Display}" FontSize="14.5" FontWeight="Bold"
                                    Foreground="{DynamicResource Brush.TextOnAccent}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="ShotSense" FontFamily="{StaticResource Font.Display}"
-                                   FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                        <TextBlock x:Name="SubtitleStatus" Text="DXGI D3D11 · PNG lossless"
-                                   FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
-                    </StackPanel>
+                    <TextBlock Text="ShotSense" FontFamily="{StaticResource Font.Display}"
+                               FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Border CornerRadius="6" Padding="7,2" Background="{DynamicResource Brush.InputBg}"
+                            BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderBadgeText" Text="DXGI · Native · PNG"
+                                   FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextMuted}" />
+                    </Border>
                 </StackPanel>
 
+                <!-- Center: 5-Destination Segmented Navigation -->
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1" CornerRadius="12" Padding="3">
+                    <Grid Width="370" Height="30">
+                        <Border x:Name="TabIndicator" Width="74" Height="30" CornerRadius="9"
+                                Background="{DynamicResource Brush.Accent}" HorizontalAlignment="Left" Margin="0,0,0,0" />
+                        <UniformGrid Columns="5">
+                            <Button x:Name="TabHomeBtn" Style="{StaticResource NavPillButton}" Tag="Home"
+                                    Click="OnNavTabClick" ToolTip="Home (Alt+1)" AutomationProperties.Name="Home">
+                                <TextBlock Text="Home" FontSize="12" FontWeight="SemiBold" />
+                            </Button>
+                            <Button x:Name="TabStudioBtn" Style="{StaticResource NavPillButton}" Tag="Studio"
+                                    Click="OnNavTabClick" ToolTip="Studio (Alt+2)" AutomationProperties.Name="Studio editor launcher">
+                                <TextBlock Text="Studio" FontSize="12" FontWeight="Medium" />
+                            </Button>
+                            <Button x:Name="TabLibraryBtn" Style="{StaticResource NavPillButton}" Tag="Library"
+                                    Click="OnNavTabClick" ToolTip="Library (Alt+3)" AutomationProperties.Name="Library of captures and recordings">
+                                <TextBlock Text="Library" FontSize="12" FontWeight="Medium" />
+                            </Button>
+                            <Button x:Name="TabToolsBtn" Style="{StaticResource NavPillButton}" Tag="Tools"
+                                    Click="OnNavTabClick" ToolTip="Tools (Alt+4)" AutomationProperties.Name="Precision tools and contrast inspector">
+                                <TextBlock Text="Tools" FontSize="12" FontWeight="Medium" />
+                            </Button>
+                            <Button x:Name="TabSettingsBtn" Style="{StaticResource NavPillButton}" Tag="Settings"
+                                    Click="OnNavTabClick" ToolTip="Settings (Alt+5)" AutomationProperties.Name="Settings">
+                                <TextBlock Text="Settings" FontSize="12" FontWeight="Medium" />
+                            </Button>
+                        </UniformGrid>
+                    </Grid>
+                </Border>
+
+                <!-- Right: Quick Menu + Window Chrome -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                            BorderThickness="1" CornerRadius="14" Padding="3" Margin="0,0,12,0">
-                        <Grid Width="156" Height="28">
-                            <!-- Smooth sliding pill indicator -->
-                            <Border x:Name="TabIndicator" Width="76" Height="28" CornerRadius="11"
-                                    Background="{DynamicResource Brush.Accent}" HorizontalAlignment="Left">
-                                <Border.RenderTransform>
-                                    <TranslateTransform x:Name="TabIndicatorTransform" X="0" />
-                                </Border.RenderTransform>
-                            </Border>
-                            <UniformGrid Columns="2">
-                                <Button x:Name="TabCaptureBtn" Style="{StaticResource ToolbarIconButton}" Height="28" Padding="0" Margin="0"
-                                        Background="Transparent" Click="OnShowCaptureTab">
-                                    <TextBlock Text="Capture" FontSize="11.5" FontWeight="SemiBold" />
-                                </Button>
-                                <Button x:Name="TabSettingsBtn" Style="{StaticResource ToolbarIconButton}" Height="28" Padding="0" Margin="0"
-                                        Background="Transparent" Click="OnShowSettingsTab">
-                                    <TextBlock Text="Settings" FontSize="11.5" FontWeight="SemiBold" />
-                                </Button>
-                            </UniformGrid>
-                        </Grid>
-                    </Border>
-                    <Button Style="{StaticResource ChromeButton}" Click="OnMinimizeClick" ToolTip="Minimize">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="28" Padding="9,0" Margin="0,0,8,0"
+                            Click="OnSummonQuickMenuClick" ToolTip="Quick Screen Menu (Ctrl+Alt+Shift+Q)"
+                            AutomationProperties.Name="Open Quick Screen Menu">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{StaticResource Glyph.Bolt}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Quick Menu" FontSize="11.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource ChromeButton}" Click="OnMinimizeClick" ToolTip="Minimize" AutomationProperties.Name="Minimize window">
                         <TextBlock Text="{StaticResource Glyph.Minimize}" FontFamily="{StaticResource Font.Icons}" FontSize="10" />
                     </Button>
-                    <Button Style="{StaticResource ChromeCloseButton}" Click="OnCloseClick" ToolTip="Close / Hide to tray">
+                    <Button Style="{StaticResource ChromeButton}" Click="OnMaximizeClick" ToolTip="Maximize / Restore" AutomationProperties.Name="Maximize or restore window">
+                        <TextBlock Text="{StaticResource Glyph.Maximize}" FontFamily="{StaticResource Font.Icons}" FontSize="10" />
+                    </Button>
+                    <Button Style="{StaticResource ChromeCloseButton}" Click="OnCloseClick" ToolTip="Close / Hide to tray" AutomationProperties.Name="Close window">
                         <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="10" />
                     </Button>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- CAPTURE LAUNCHER VIEW (Scaled 3D icon badges, live Viewport3D prism, next-gen animations) -->
-        <ScrollViewer x:Name="CaptureTabView" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="20,16,20,20">
-                <!-- Undo Delete Banner (STRICTLY shown only after a file is deleted, 5s countdown!) -->
-                <Border x:Name="DeleteUndoBanner" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,9"
-                        CornerRadius="18" Background="{DynamicResource Brush.WarningTint}"
+        <!-- MAIN WORKSPACE HOST -->
+        <Grid Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Global Contextual Banners (Delete Undo strictly after delete; Update strictly when available) -->
+            <StackPanel Grid.Row="0" Margin="22,12,22,0">
+                <Border x:Name="DeleteUndoBanner" Visibility="Collapsed" Margin="0,0,0,8" Padding="12,8"
+                        CornerRadius="12" Background="{DynamicResource Brush.WarningTint}"
                         BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1">
                     <StackPanel>
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="15"
+                                <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="14"
                                            Foreground="{DynamicResource Brush.Warning}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                <TextBlock x:Name="DeleteUndoText" Text="Deleted file — restore available"
-                                           FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DeleteUndoText" Text="Deleted file"
+                                           FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <TextBlock x:Name="DeleteUndoCountdownText" Text="5s" FontFamily="{StaticResource Font.Mono}"
                                            Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="Bold"
                                            Foreground="{DynamicResource Brush.Warning}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                 <Button Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="12,2"
-                                        Content="Restore" Click="OnRestoreDeletedFileClick" />
+                                        Content="Restore" Click="OnRestoreDeletedFileClick" AutomationProperties.Name="Restore deleted file" />
                                 <Button Style="{StaticResource ToolbarIconButton}" Width="24" Height="24" Margin="6,0,0,0"
-                                        ToolTip="Delete permanently now" Click="OnDismissDeleteUndoClick">
+                                        ToolTip="Delete permanently now" Click="OnDismissDeleteUndoClick" AutomationProperties.Name="Dismiss undo banner">
                                     <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="9" />
                                 </Button>
                             </StackPanel>
@@ -108,13 +266,12 @@
                     </StackPanel>
                 </Border>
 
-                <!-- In-App Update Available Banner -->
-                <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,8"
-                        CornerRadius="18" Background="{DynamicResource Brush.SuccessTint}"
+                <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="0,0,0,8" Padding="12,8"
+                        CornerRadius="12" Background="{DynamicResource Brush.SuccessTint}"
                         BorderBrush="{DynamicResource Brush.Success}" BorderThickness="1">
                     <StackPanel>
                         <Grid>
-                            <TextBlock x:Name="UpdateBannerText" Text="Update available" FontSize="12" FontWeight="Medium"
+                            <TextBlock x:Name="UpdateBannerText" Text="Update available" FontSize="12.5" FontWeight="Medium"
                                        Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
                             <Button x:Name="BtnBannerUpdate" Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="12,2"
                                     HorizontalAlignment="Right" Content="Update &amp; Restart" Click="OnInstallUpdateClick" />
@@ -124,295 +281,357 @@
                                      Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
                     </StackPanel>
                 </Border>
+            </StackPanel>
 
-                <!-- Live 3D Hero Studio Banner (hardware-accelerated WPF Viewport3D prism + quick actions) -->
-                <Border x:Name="HeroBanner" Margin="0,0,0,16" CornerRadius="22" Padding="18,14"
-                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.22" Color="Black" />
-                    </Border.Effect>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+            <!-- 1. HOME VIEW (Quiet, immediate, optical precision — zero giant hero banner!) -->
+            <ScrollViewer x:Name="HomeView" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="22,12,22,22" MaxWidth="1200">
+                    <!-- Quick Capture Header -->
+                    <Grid Margin="2,0,0,10">
+                        <TextBlock Text="Quick Capture" FontFamily="{StaticResource Font.Display}"
+                                   FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SubtitleStatus" Text="DXGI D3D11 · Native 1:1 · PNG lossless"
+                                   FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
 
-                        <!-- Genuine 3D Rotating Faceted Liquid Glass Prism -->
-                        <Border Grid.Column="0" Width="76" Height="76" CornerRadius="18" Margin="0,0,16,0"
-                                Background="{DynamicResource Brush.AccentTint}"
-                                BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                            <Viewport3D x:Name="HeroPrismViewport" Width="72" Height="72" ClipToBounds="True">
-                                <Viewport3D.Camera>
-                                    <PerspectiveCamera Position="0,0.4,3.8" LookDirection="0,-0.1,-1" UpDirection="0,1,0" FieldOfView="40" />
-                                </Viewport3D.Camera>
-                                <ModelVisual3D>
-                                    <ModelVisual3D.Content>
-                                        <Model3DGroup>
-                                            <AmbientLight Color="#55FFFFFF" />
-                                            <DirectionalLight Color="#FFFFFFFF" Direction="-1,-1,-1.5" />
-                                            <DirectionalLight Color="#88A0F0FF" Direction="1.2,0.5,-0.8" />
-                                            <GeometryModel3D>
-                                                <GeometryModel3D.Geometry>
-                                                    <!-- Faceted 3D Octahedron Crystal -->
-                                                    <MeshGeometry3D
-                                                        Positions="0,1.05,0  0.88,0,0  0,0,0.88  -0.88,0,0  0,0,-0.88  0,-1.05,0"
-                                                        TriangleIndices="0 2 1  0 3 2  0 4 3  0 1 4  5 1 2  5 2 3  5 3 4  5 4 1" />
-                                                </GeometryModel3D.Geometry>
-                                                <GeometryModel3D.Material>
-                                                    <MaterialGroup>
-                                                        <DiffuseMaterial x:Name="HeroPrismMaterial" Brush="{DynamicResource Brush.Accent}" />
-                                                        <SpecularMaterial x:Name="HeroPrismSpecMaterial" Brush="#CCFFFFFF" SpecularPower="48" />
-                                                    </MaterialGroup>
-                                                </GeometryModel3D.Material>
-                                            </GeometryModel3D>
-                                        </Model3DGroup>
-                                    </ModelVisual3D.Content>
-                                    <ModelVisual3D.Transform>
-                                        <Transform3DGroup>
-                                            <RotateTransform3D>
-                                                <RotateTransform3D.Rotation>
-                                                    <AxisAngleRotation3D x:Name="HeroPrismRotateX" Axis="1,0,0" Angle="18" />
-                                                </RotateTransform3D.Rotation>
-                                            </RotateTransform3D>
-                                            <RotateTransform3D>
-                                                <RotateTransform3D.Rotation>
-                                                    <AxisAngleRotation3D x:Name="HeroPrismRotateY" Axis="0,1,0" Angle="32" />
-                                                </RotateTransform3D.Rotation>
-                                            </RotateTransform3D>
-                                        </Transform3DGroup>
-                                    </ModelVisual3D.Transform>
-                                </ModelVisual3D>
-                            </Viewport3D>
-                        </Border>
-
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="ShotSense Studio" FontFamily="{StaticResource Font.Display}"
-                                       FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                            <TextBlock Text="Capture, edit any external image, record, analyze OCR — or summon the live Quick Menu over any screen."
-                                       FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                            <Button Style="{StaticResource GhostButton}" Padding="12,8" Margin="0,0,8,0"
-                                    Click="OnOpenFileClick" ToolTip="Open any external image or video (Ctrl+O) — or drag &amp; drop here">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="15"
-                                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Open File..." FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <!-- Primary 6 Action Strip -->
+                    <UniformGrid Columns="3" Margin="0,0,-10,10">
+                        <Button x:Name="TileRegion" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1.5"
+                                Click="OnRegionClick" AutomationProperties.Name="Capture Region">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.Accent}">
+                                    <TextBlock Text="{StaticResource Glyph.Region}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.TextOnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Region" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Pixel-exact area &amp; toolbar" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
                                 </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="KeyRegion" Text="Ctrl+Alt+Shift+S" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="TileWindow" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                Click="OnWindowClick" AutomationProperties.Name="Capture Window">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.AccentTint}">
+                                    <TextBlock Text="{StaticResource Glyph.Window}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Window" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Clean DWM window bounds" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="KeyWindow" Text="Ctrl+Alt+Shift+W" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="TileFullscreen" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                Click="OnFullscreenClick" AutomationProperties.Name="Capture Full Screen">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.AccentTint}">
+                                    <TextBlock Text="{StaticResource Glyph.Fullscreen}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Full Screen" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="DescFullscreen" Text="All monitors · lossless PNG" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="KeyFullscreen" Text="Ctrl+Alt+Shift+F" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="TileOcr" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                Click="OnOcrClick" AutomationProperties.Name="Extract Text OCR">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.AccentTint}">
+                                    <TextBlock Text="{StaticResource Glyph.Ocr}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Extract Text" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Offline Windows OCR" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="KeyOcr" Text="Ctrl+Alt+Shift+O" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="TileRecordMp4" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                Click="OnRecordMp4Click" AutomationProperties.Name="Record Screen MP4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.DangerTint}">
+                                    <TextBlock Text="{StaticResource Glyph.Record}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.Danger}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Record MP4" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="DescRecordMp4" Text="H.264 · video only (lossy)" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="KeyRecordMp4" Text="Ctrl+Alt+Shift+R" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="TileOpenFile" Margin="0,0,10,10" Style="{StaticResource ActionTile}"
+                                Click="OnOpenFileClick" AutomationProperties.Name="Open File">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0"
+                                        Background="{DynamicResource Brush.AccentTint}">
+                                    <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="16"
+                                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Open File" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="PNG, JPG, TIFF, BMP, WebP, GIF" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Style="{StaticResource KeyChip}" VerticalAlignment="Center">
+                                    <TextBlock Text="Ctrl+O" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
+                                               Foreground="{DynamicResource Brush.TextMuted}" />
+                                </Border>
+                            </Grid>
+                        </Button>
+                    </UniformGrid>
+
+                    <!-- Secondary Progressive-Disclosure Row -->
+                    <WrapPanel Margin="0,0,0,20">
+                        <Button x:Name="TileScroll" Style="{StaticResource GhostButton}" Padding="10,6" Margin="0,0,8,6" Click="OnScrollClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Scroll}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DescScroll" Text="Scroll Capture" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock x:Name="KeyScroll" Text="Ctrl+Alt+Shift+L" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="TileRecordGif" Style="{StaticResource GhostButton}" Padding="10,6" Margin="0,0,8,6" Click="OnRecordGifClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Gif}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DescRecordGif" Text="Record GIF" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock x:Name="KeyRecordGif" Text="Ctrl+Alt+Shift+G" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnRestoreLastHome" Visibility="Collapsed" Style="{StaticResource GhostButton}" Padding="10,6" Margin="0,0,8,6" Click="OnRestoreLastCaptureClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Restore}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Restore last capture" FontSize="12" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+
+                    <!-- Recent Activity -->
+                    <Grid Margin="2,0,0,8">
+                        <TextBlock Text="Recent Activity" FontFamily="{StaticResource Font.Display}"
+                                   FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="11.5" Margin="0,0,8,0"
+                                    Click="OnGoLibraryClick" AutomationProperties.Name="View all in Library">
+                                <TextBlock Text="View all in Library" />
                             </Button>
-                            <Button Style="{StaticResource PrimaryButton}" Padding="13,8"
-                                    Click="OnSummonQuickMenuClick" ToolTip="Open the floating Quick Screen Menu (Ctrl+Alt+Shift+Q)">
+                            <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="11.5" Click="OnOpenFolderClick">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource Glyph.Bolt}" FontFamily="{StaticResource Font.Icons}" FontSize="14"
-                                               Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Quick Menu" VerticalAlignment="Center" />
+                                    <TextBlock Text="{StaticResource Glyph.Folder}" FontFamily="{StaticResource Font.Icons}" FontSize="11.5" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Open folder" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>
                     </Grid>
-                </Border>
 
-                <TextBlock Text="Capture" FontSize="11.5" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="2,0,0,8" />
-
-                <UniformGrid x:Name="CaptureTilesGrid" Columns="3" Margin="0,0,-10,16">
-                    <Button x:Name="TileRegion" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnRegionClick">
+                    <Border Style="{StaticResource SectionCard}" Padding="12" MinHeight="142" Margin="0,0,0,20">
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.Accent}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.30" Color="Black" />
-                                </Border.Effect>
-                                <TextBlock Text="{StaticResource Glyph.Region}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.TextOnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Region" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock Text="Drag or snap, spring toolbar" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyRegion" Text="Ctrl+Alt+Shift+S" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
+                            <StackPanel x:Name="EmptyHistoryPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,12">
+                                <TextBlock Text="No recent captures yet" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.TextSecondary}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Take a region capture or drop any image file onto ShotSense."
+                                           FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center" Margin="0,3,0,0" />
                             </StackPanel>
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="RecentStripPanel" Orientation="Horizontal" />
+                            </ScrollViewer>
                         </Grid>
-                    </Button>
+                    </Border>
 
-                    <Button x:Name="TileWindow" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnWindowClick">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Window}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Window" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock Text="Shadow-free DWM bounds" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyWindow" Text="Ctrl+Alt+Shift+W" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-
-                    <Button x:Name="TileFullscreen" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnFullscreenClick">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Fullscreen}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Full Screen" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="DescFullscreen" Text="All monitors, PNG lossless" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyFullscreen" Text="Ctrl+Alt+Shift+F" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-
-                    <Button x:Name="TileScroll" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnScrollClick">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Scroll}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Scroll Capture" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="DescScroll" Text="Lossless Max · native BGRA" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyScroll" Text="Ctrl+Alt+Shift+L" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-
-                    <Button x:Name="TileRecordMp4" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnRecordMp4Click">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.DangerTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Record}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.Danger}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Record MP4" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="DescRecordMp4" Text="H.264 · Max 60fps (lossy)" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyRecordMp4" Text="Ctrl+Alt+Shift+R" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-
-                    <Button x:Name="TileRecordGif" Margin="0,0,10,10" Style="{StaticResource GhostButton}" Padding="14,14"
-                            HorizontalContentAlignment="Stretch" Click="OnRecordGifClick">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="54" Height="54" CornerRadius="18" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Gif}" FontFamily="{StaticResource Font.Icons}" FontSize="26"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Record GIF" FontSize="14.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="DescRecordGif" Text="Max 255c · 8-bit" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,4" />
-                                <TextBlock x:Name="KeyRecordGif" Text="Ctrl+Alt+Shift+G" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-                </UniformGrid>
-
-                <TextBlock Text="Analyze" FontSize="11.5" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="2,0,0,8" />
-
-                <UniformGrid x:Name="AnalyzeTilesGrid" Columns="3" Margin="0,0,-10,20">
-                    <Button x:Name="TileOcr" Margin="0,0,10,0" Style="{StaticResource GhostButton}" Padding="14,13"
-                            HorizontalContentAlignment="Stretch" Click="OnOcrClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Width="46" Height="46" CornerRadius="16" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Ocr}" FontFamily="{StaticResource Font.Icons}" FontSize="23"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="OCR Snip" FontSize="13.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="KeyOcr" Text="Ctrl+Alt+Shift+O" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Button>
-
-                    <Button x:Name="TileRuler" Margin="0,0,10,0" Style="{StaticResource GhostButton}" Padding="14,13"
-                            HorizontalContentAlignment="Stretch" Click="OnRulerClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Width="46" Height="46" CornerRadius="16" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Ruler}" FontFamily="{StaticResource Font.Icons}" FontSize="23"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Ruler &amp; Caliper" FontSize="13.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="KeyRuler" Text="Ctrl+Alt+Shift+M" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Button>
-
-                    <Button x:Name="TilePicker" Margin="0,0,10,0" Style="{StaticResource GhostButton}" Padding="14,13"
-                            HorizontalContentAlignment="Stretch" Click="OnPickerClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Width="46" Height="46" CornerRadius="16" Margin="0,0,12,0"
-                                    Background="{DynamicResource Brush.AccentTint}" BorderBrush="{DynamicResource Brush.GlassEdge}" BorderThickness="1">
-                                <TextBlock Text="{StaticResource Glyph.Picker}" FontFamily="{StaticResource Font.Icons}" FontSize="23"
-                                           Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Colour Picker" FontSize="13.5" FontWeight="SemiBold" />
-                                <TextBlock x:Name="KeyPicker" Text="Ctrl+Alt+Shift+C" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                           Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Button>
-                </UniformGrid>
-
-                <!-- Recent Captures & Opened External Files -->
-                <Grid Margin="2,0,0,8">
-                    <TextBlock Text="Recent Captures &amp; Opened Files" FontSize="11.5" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" Click="OnOpenFileClick">
+                    <!-- Compact Utilities Row -->
+                    <TextBlock Text="Utilities" FontFamily="{StaticResource Font.Display}"
+                               FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="2,0,0,8" />
+                    <UniformGrid Columns="4" Margin="0,0,-10,0">
+                        <Button x:Name="TilePicker" Margin="0,0,10,0" Style="{StaticResource ActionTile}" Padding="12,9" Click="OnPickerClick">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Open any file" VerticalAlignment="Center" />
+                                <TextBlock Text="{StaticResource Glyph.Picker}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock Text="Colour Picker" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="KeyPicker" Text="Ctrl+Alt+Shift+C" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </StackPanel>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="11" Click="OnOpenFolderClick">
+                        <Button Margin="0,0,10,0" Style="{StaticResource ActionTile}" Padding="12,9" Click="OnGoToolsClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Contrast}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock Text="Contrast Inspector" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="WCAG AA / AAA" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="TileRuler" Margin="0,0,10,0" Style="{StaticResource ActionTile}" Padding="12,9" Click="OnRulerClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Ruler}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock Text="Ruler &amp; Caliper" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="KeyRuler" Text="Ctrl+Alt+Shift+M" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,0" Style="{StaticResource ActionTile}" Padding="12,9" Click="OnPinFromFileClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Pin}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock Text="Pin Image..." FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Float above windows" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 2. STUDIO VIEW (Focused Editing Entry Workspace) -->
+            <ScrollViewer x:Name="StudioView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="22,12,22,22" MaxWidth="1120">
+                    <Grid Margin="2,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Studio" FontFamily="{StaticResource Font.Display}" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Text="Open any screenshot or local image for non-destructive annotation, cropping, OCR, and irreversible blackout redaction."
+                                       FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Primary Open / Drop Card -->
+                        <Border Grid.Column="0" Style="{StaticResource SectionCard}" Padding="24" MinHeight="178">
+                            <StackPanel VerticalAlignment="Center">
+                                <Border Width="42" Height="42" CornerRadius="12" HorizontalAlignment="Left" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,0,12">
+                                    <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="20"
+                                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Text="Open an image in Studio" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock Text="Drag &amp; drop onto this window, or browse PNG, JPEG, BMP, TIFF, WebP, ICO, or GIF. Original files are never overwritten."
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,14" LineHeight="18" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource PrimaryButton}" Padding="16,7" Margin="0,0,8,0" Click="OnOpenFileClick">
+                                        <TextBlock Text="Open file..." />
+                                    </Button>
+                                    <Button Style="{StaticResource GhostButton}" Padding="14,7" Click="OnRegionClick">
+                                        <TextBlock Text="Capture &amp; edit" />
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Resume Last / Recovery Card -->
+                        <Border Grid.Column="2" Style="{StaticResource SectionCard}" Padding="20" MinHeight="178">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Resume &amp; Fidelity" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                <TextBlock x:Name="StudioResumeDesc" Text="Start a capture or open a file to edit at native physical resolution."
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,12" />
+                                <Button x:Name="BtnStudioResume" Visibility="Collapsed" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                                        Padding="14,6" Margin="0,0,0,12" Click="OnRestoreLastCaptureClick" Content="Open last recovery snapshot" />
+                                <TextBlock Text="· Lossless PNG export default · Blackout redactions flatten pixels permanently · Animated GIF opens first frame for editing."
+                                           FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" LineHeight="16" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <TextBlock Text="Recent Editable Images" FontSize="13.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextSecondary}" Margin="2,0,0,8" />
+                    <Border Style="{StaticResource SectionCard}" Padding="12" MinHeight="120">
+                        <Grid>
+                            <TextBlock x:Name="StudioEmptyText" Text="No editable images yet — open a file or take a capture."
+                                       FontSize="12" Foreground="{DynamicResource Brush.TextMuted}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <WrapPanel x:Name="StudioRecentWrap" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 3. LIBRARY VIEW (Virtualized Search, Filter, Sort, Missing-File Detection) -->
+            <Grid x:Name="LibraryView" Grid.Row="1" Visibility="Collapsed" Margin="22,10,22,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="Library" FontFamily="{StaticResource Font.Display}" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock x:Name="LibrarySummaryText" Text="0 items" FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource GhostButton}" Padding="10,6" Margin="0,0,8,0" Click="OnRefreshLibraryClick"
+                                ToolTip="Rescan save folder" AutomationProperties.Name="Refresh Library">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{StaticResource Glyph.Refresh}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Refresh" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" Padding="10,6" Click="OnOpenFolderClick">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{StaticResource Glyph.Folder}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
                                 <TextBlock Text="Open folder" VerticalAlignment="Center" />
@@ -421,381 +640,657 @@
                     </StackPanel>
                 </Grid>
 
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="12" MinHeight="132">
-                    <Grid>
-                        <TextBlock x:Name="EmptyHistoryText" Text="Drop any image here, click Open File, or take a capture — everything works identically."
-                                   Foreground="{DynamicResource Brush.TextMuted}" FontSize="12"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="RecentStripPanel" Orientation="Horizontal" />
-                        </ScrollViewer>
+                <!-- Search / Filter / Sort Bar -->
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="360" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0">
+                        <TextBox x:Name="LibrarySearchBox" Style="{StaticResource StudioTextBox}"
+                                 MinHeight="32" VerticalContentAlignment="Center"
+                                 ToolTip="Search captures by file name or format"
+                                 AutomationProperties.Name="Search Library"
+                                 TextChanged="OnLibraryFilterChanged" />
+                        <TextBlock x:Name="LibrarySearchPlaceholder" Text="Search files or formats..."
+                                   FontSize="12" Foreground="{DynamicResource Brush.TextMuted}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" IsHitTestVisible="False" />
                     </Grid>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
 
-        <!-- SETTINGS VIEW (Larger, easy-to-read typography + 4K capture resolution setting) -->
-        <ScrollViewer x:Name="SettingsTabView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <ScrollViewer.Resources>
-                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-                    <Setter Property="FontSize" Value="13" />
-                    <Setter Property="MinHeight" Value="36" />
-                    <Setter Property="Padding" Value="12,6" />
-                </Style>
-                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                    <Setter Property="FontSize" Value="13" />
-                    <Setter Property="Padding" Value="12,8" />
-                </Style>
-                <Style TargetType="TextBox" BasedOn="{StaticResource StudioTextBox}">
-                    <Setter Property="FontSize" Value="13" />
-                    <Setter Property="Padding" Value="12,7" />
-                </Style>
-                <Style TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
-                    <Setter Property="FontSize" Value="13.5" />
-                </Style>
-            </ScrollViewer.Resources>
-            <StackPanel Margin="26,18,26,28" MaxWidth="1020" HorizontalAlignment="Stretch">
+                    <StackPanel x:Name="LibraryFilterPanel" Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+                        <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,4,0" Content="All" Tag="All" Click="OnLibraryCategoryClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,4,0" Content="Images" Tag="Images" Click="OnLibraryCategoryClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="10,5" Margin="0,0,4,0" Content="Videos" Tag="Videos" Click="OnLibraryCategoryClick" />
+                        <Button Style="{StaticResource GhostButton}" Padding="10,5" Content="GIFs" Tag="GIFs" Click="OnLibraryCategoryClick" />
+                    </StackPanel>
 
-                <!-- Appearance, Custom Colour Palette & Motion -->
-                <Grid Margin="0,0,0,10">
-                    <TextBlock Text="Appearance, Custom Colour Palette &amp; Motion" FontSize="14" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                    <Button x:Name="BtnApplyTheme" Style="{StaticResource PrimaryButton}" MinHeight="34" Padding="16,5" FontSize="13"
-                            HorizontalAlignment="Right" Click="OnApplyThemeClick">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{StaticResource Glyph.Check}" FontFamily="{StaticResource Font.Icons}" FontSize="13"
-                                       Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,6,0" VerticalAlignment="Center" />
-                            <TextBlock Text="Apply Theme" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Sort" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="LibrarySortBox" Width="120" SelectionChanged="OnLibraryFilterChanged" AutomationProperties.Name="Sort Library">
+                            <ComboBoxItem Content="Newest" IsSelected="True" />
+                            <ComboBoxItem Content="Name" />
+                            <ComboBoxItem Content="Size" />
+                            <ComboBoxItem Content="Type" />
+                        </ComboBox>
+                    </StackPanel>
                 </Grid>
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
-                    <StackPanel>
-                        <TextBlock Text="Theme mode" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,7" />
-                        <UniformGrid Columns="3" Margin="0,0,-8,14">
-                            <Button x:Name="BtnThemeSystem" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="System">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Info}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="System" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="BtnThemeLight" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="Light">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Sun}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Light" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="BtnThemeDark" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10" Click="OnThemeModePillClick" Tag="Dark">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="{StaticResource Glyph.Moon}" FontFamily="{StaticResource Font.Icons}" FontSize="15" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="Dark" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </UniformGrid>
 
-                        <UniformGrid Columns="2" Margin="0,0,-12,14">
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Surface material" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="GlassModeBox">
-                                    <ComboBoxItem Content="Auto" />
-                                    <ComboBoxItem Content="Glass" />
-                                    <ComboBoxItem Content="Solid" />
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Motion &amp; 3D animations" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="MotionModeBox">
-                                    <ComboBoxItem Content="Auto" />
-                                    <ComboBoxItem Content="Reduced" />
-                                </ComboBox>
-                            </StackPanel>
-                        </UniformGrid>
+                <!-- Virtualized List -->
+                <Grid Grid.Row="2">
+                    <ListBox x:Name="LibraryListBox"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingStackPanel.IsVirtualizing="True"
+                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                             ItemContainerStyle="{StaticResource LibraryRowContainer}"
+                             MouseDoubleClick="OnLibraryItemDoubleClick"
+                             AutomationProperties.Name="Library items list" />
 
-                        <!-- Liquid Glass Transparency Slider (0% = Opaque, 100% = Completely Transparent) -->
-                        <Border CornerRadius="14" Padding="14,12" Margin="0,0,0,16"
-                                Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <TextBlock Text="Liquid glass transparency" FontSize="13.5" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                                    <Border CornerRadius="10" Padding="10,2" HorizontalAlignment="Right"
-                                            Background="{DynamicResource Brush.AccentTint}">
-                                        <TextBlock x:Name="GlassTransparencyLabel" Text="16%"
-                                                   FontFamily="{StaticResource Font.Mono}" FontSize="12.5" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource Brush.Accent}" />
+                    <Border x:Name="LibraryEmptyState" Visibility="Collapsed" Style="{StaticResource SectionCard}" VerticalAlignment="Top" Margin="0,8,0,0">
+                        <StackPanel HorizontalAlignment="Center" Margin="0,24">
+                            <TextBlock Text="No matching files" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Text="Adjust your search or category filter, or capture a new screenshot."
+                                       FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- 4. TOOLS VIEW (Precision Instruments + Live WCAG Contrast Inspector) -->
+            <ScrollViewer x:Name="ToolsView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="22,12,22,22" MaxWidth="1120">
+                    <TextBlock Text="Tools" FontFamily="{StaticResource Font.Display}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="Optical screen utilities, measurement instruments, and exact unrounded WCAG 2.1 contrast calculation."
+                               FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,14" />
+
+                    <UniformGrid Columns="3" Margin="0,0,-10,18">
+                        <Button Margin="0,0,10,10" Style="{StaticResource ActionTile}" Click="OnPickerClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Picker}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Colour Picker" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="15× nearest-neighbor loupe" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,10" Style="{StaticResource ActionTile}" Click="OnRulerClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Ruler}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Ruler &amp; Caliper" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Physical px distance &amp; angle" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,10" Style="{StaticResource ActionTile}" Click="OnScrollClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Scroll}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Scrolling Capture" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Sticky-header-aware stitch" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,0" Style="{StaticResource ActionTile}" Click="OnPinFromFileClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Pin}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Pin Screenshot" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Always-on-top reference" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,0" Style="{StaticResource ActionTile}" Click="OnOcrFromFileClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Ocr}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="OCR Image File" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Offline local text extraction" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="0,0,10,0" Style="{StaticResource ActionTile}" Click="OnSummonQuickMenuClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Brush.AccentTint}" Margin="0,0,12,0">
+                                    <TextBlock Text="{StaticResource Glyph.Bolt}" FontFamily="{StaticResource Font.Icons}" FontSize="16" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Quick Screen Menu" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Summon floating command pill" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                    </UniformGrid>
+
+                    <!-- Interactive WCAG 2.1 Contrast Inspector -->
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Contrast Inspector (WCAG 2.1)" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock Text="Evaluates unrounded relative luminance so 4.49:1 never falsely passes AA (4.5:1)."
+                                               FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Padding="10,6" Click="OnSwapContrastColorsClick" AutomationProperties.Name="Swap foreground and background colors">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{StaticResource Glyph.Swap}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="Swap" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="180" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Foreground -->
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Foreground" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="36" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="ContrastFgSwatch" Grid.Column="0" Width="32" Height="32" CornerRadius="8"
+                                                BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" HorizontalAlignment="Left" Background="#F1F5F9" />
+                                        <TextBox x:Name="ContrastFgBox" Grid.Column="1" Style="{StaticResource StudioTextBox}" Text="#F1F5F9"
+                                                 FontFamily="{StaticResource Font.Mono}" VerticalContentAlignment="Center"
+                                                 TextChanged="OnContrastInputChanged" AutomationProperties.Name="Foreground hex color" />
+                                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Padding="8,5" Content="Copy" Click="OnCopyContrastFgClick" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Background -->
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Background" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="36" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="ContrastBgSwatch" Grid.Column="0" Width="32" Height="32" CornerRadius="8"
+                                                BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" HorizontalAlignment="Left" Background="#111419" />
+                                        <TextBox x:Name="ContrastBgBox" Grid.Column="1" Style="{StaticResource StudioTextBox}" Text="#111419"
+                                                 FontFamily="{StaticResource Font.Mono}" VerticalContentAlignment="Center"
+                                                 TextChanged="OnContrastInputChanged" AutomationProperties.Name="Background hex color" />
+                                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Padding="8,5" Content="Copy" Click="OnCopyContrastBgClick" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Ratio Readout -->
+                                <Border Grid.Column="4" CornerRadius="12" Padding="14,8"
+                                        Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock Text="RATIO" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center" />
+                                        <TextBlock x:Name="ContrastRatioBig" Text="17.20 : 1" FontFamily="{StaticResource Font.Mono}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock x:Name="ContrastErrorHint" Visibility="Collapsed" FontSize="11.5"
+                                       Foreground="{DynamicResource Brush.Danger}" Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ContrastPreviewCard" Grid.Column="0" CornerRadius="12" Padding="16,12"
+                                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Background="#111419">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ContrastSampleLarge" Text="Large Heading Sample — 18pt Bold"
+                                                   FontSize="17" FontWeight="Bold" Foreground="#F1F5F9" />
+                                        <TextBlock x:Name="ContrastSampleBody" Text="Body text readability sample: ShotSense keeps captured pixels exact and interfaces calm."
+                                                   FontSize="12.5" Foreground="#F1F5F9" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <UniformGrid Grid.Column="2" Columns="2" Margin="0,0,-6,-6">
+                                    <Border x:Name="BadgeAaNormal" CornerRadius="10" Padding="10,7" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <TextBlock Text="AA Normal (≥4.5)" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <TextBlock x:Name="TextAaNormal" Text="PASS" FontFamily="{StaticResource Font.Mono}" FontSize="13" FontWeight="Bold" />
+                                        </StackPanel>
                                     </Border>
-                                </Grid>
-                                <Slider x:Name="GlassTransparencySlider"
-                                        Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
-                                        ToolTip="0% = completely opaque · 100% = completely transparent"
-                                        AutomationProperties.Name="Liquid glass transparency percentage"
-                                        ValueChanged="OnGlassTransparencyChanged" />
-                                <Grid Margin="0,3,0,0">
-                                    <TextBlock Text="Opaque (0%)" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Left" />
-                                    <TextBlock Text="Transparent (100%)" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
+                                    <Border x:Name="BadgeAaaNormal" CornerRadius="10" Padding="10,7" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <TextBlock Text="AAA Normal (≥7.0)" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <TextBlock x:Name="TextAaaNormal" Text="PASS" FontFamily="{StaticResource Font.Mono}" FontSize="13" FontWeight="Bold" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="BadgeAaLarge" CornerRadius="10" Padding="10,7" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <TextBlock Text="AA Large (≥3.0)" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <TextBlock x:Name="TextAaLarge" Text="PASS" FontFamily="{StaticResource Font.Mono}" FontSize="13" FontWeight="Bold" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border x:Name="BadgeAaaLarge" CornerRadius="10" Padding="10,7" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <TextBlock Text="AAA Large (≥4.5)" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <TextBlock x:Name="TextAaaLarge" Text="PASS" FontFamily="{StaticResource Font.Mono}" FontSize="13" FontWeight="Bold" />
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                <TextBlock Text="Colour palette preset" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="PalettePresetBox" SelectionChanged="OnPalettePresetChanged" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                <Button Style="{StaticResource GhostButton}" Padding="12,8" FontSize="12.5"
-                                        Content="Customize preset" Margin="0,0,8,0" Click="OnCopyPresetToCustomClick" />
-                                <Button Style="{StaticResource GhostButton}" Padding="12,8" FontSize="12.5"
-                                        Content="Reset colours" Click="OnResetPaletteClick" />
-                            </StackPanel>
-                        </Grid>
+            <!-- 5. SETTINGS VIEW (Categorized Sidebar + Readable Typography) -->
+            <Grid x:Name="SettingsOuterView" Grid.Row="1" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="196" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-                        <!-- Visual preset preview chips -->
-                        <WrapPanel x:Name="PaletteSwatchesStrip" Margin="0,0,0,14" />
-
-                        <TextBlock Text="Every colour (click any swatch to open picker, or edit hex directly)"
-                                   FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
-                        <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,0,-12,10" />
-
-                        <TextBlock x:Name="PaletteContrastHint" FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="PaletteSavedHint" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.Success}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="GlassStatusHint" FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <!-- Left Category Sidebar -->
+                <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                        BorderThickness="0,0,1,0" Padding="12,16">
+                    <StackPanel x:Name="SettingsSidebarPanel">
+                        <TextBlock Text="SETTINGS" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.TextMuted}" Margin="12,0,0,8" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Appearance" Tag="SecAppearance" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Quality &amp; Fidelity" Tag="SecQuality" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Capture &amp; Output" Tag="SecCapture" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Shortcuts" Tag="SecShortcuts" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Files &amp; Storage" Tag="SecStorage" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Accessibility" Tag="SecAccessibility" Click="OnSettingsNavClick" />
+                        <Button Style="{StaticResource SettingsNavBtn}" Content="Updates &amp; About" Tag="SecUpdates" Click="OnSettingsNavClick" />
                     </StackPanel>
                 </Border>
 
-                <!-- Quality & Fidelity (Per Feature) -->
-                <Grid Margin="0,0,0,10">
-                    <TextBlock Text="Quality &amp; Fidelity (Per Feature)" FontSize="14" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="12,6" FontSize="12.5"
-                            Content="Set all to Lossless / Max" Click="OnSetAllQualityMaxClick" />
-                </Grid>
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
-                    <StackPanel>
-                        <TextBlock Text="Global quality profile" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,7" />
-                        <UniformGrid Columns="3" Margin="0,0,-8,8">
-                            <Button x:Name="BtnQualityMax" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
-                                    Tag="MaxFidelity" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Maximum Fidelity quality profile">
-                                <TextBlock Text="Maximum Fidelity" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </Button>
-                            <Button x:Name="BtnQualityBalanced" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
-                                    Tag="Balanced" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Balanced quality profile">
-                                <TextBlock Text="Balanced" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </Button>
-                            <Button x:Name="BtnQualityCompact" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,10"
-                                    Tag="Compact" Click="OnGlobalQualityPillClick" AutomationProperties.Name="Compact quality profile">
-                                <TextBlock Text="Compact" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </Button>
-                        </UniformGrid>
-                        <TextBlock x:Name="GlobalQualityDesc"
-                                   Text="Native 1:1 physical pixels, lossless PNG, zero unnecessary resampling, highest practical video/GIF/OCR fidelity. H.264 MP4, 8-bit GIF89a, and JPEG are inherently lossy formats."
-                                   FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="19" />
+                <!-- Right Settings Content (retains SettingsTabView name for scroll/verify!) -->
+                <ScrollViewer x:Name="SettingsTabView" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="MinHeight" Value="34" />
+                            <Setter Property="Padding" Value="12,5" />
+                        </Style>
+                        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="Padding" Value="12,7" />
+                        </Style>
+                        <Style TargetType="TextBox" BasedOn="{StaticResource StudioTextBox}">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="Padding" Value="11,6" />
+                        </Style>
+                        <Style TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
+                            <Setter Property="FontSize" Value="13" />
+                        </Style>
+                    </ScrollViewer.Resources>
+                    <StackPanel Margin="24,16,24,28" MaxWidth="920" HorizontalAlignment="Left">
 
-                        <!-- Prominent Screenshot Resolution Setting (Default: Native 1:1 physical pixels) -->
-                        <StackPanel Margin="0,0,0,14">
-                            <TextBlock Text="Screenshot capture resolution" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,5" />
-                            <ComboBox x:Name="ResolutionQualityBox" SelectionChanged="OnResolutionPresetChanged" AutomationProperties.Name="Screenshot capture resolution" />
-                        </StackPanel>
-
-                        <Expander x:Name="AdvancedQualityExpander" IsExpanded="False" Margin="0,0,0,14"
-                                  AutomationProperties.Name="Advanced per-feature quality controls">
-                            <Expander.Header>
-                                <TextBlock Text="Advanced per-feature controls (format, capture engine, MP4, GIF, OCR, scroll)"
-                                           FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                            </Expander.Header>
+                        <!-- Appearance & Custom Colour Palette -->
+                        <Grid x:Name="SecAppearance" Margin="0,0,0,10">
+                            <TextBlock Text="Appearance, Custom Colour Palette &amp; Glass" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                            <Button x:Name="BtnApplyTheme" Style="{StaticResource PrimaryButton}" MinHeight="32" Padding="14,5" FontSize="12.5"
+                                    HorizontalAlignment="Right" Click="OnApplyThemeClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{StaticResource Glyph.Check}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                               Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Apply Theme" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
                             <StackPanel>
+                                <TextBlock Text="Theme mode" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,6" />
+                                <UniformGrid Columns="3" Margin="0,0,-8,14">
+                                    <Button x:Name="BtnThemeSystem" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Click="OnThemeModePillClick" Tag="System">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="{StaticResource Glyph.Info}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="System" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnThemeLight" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Click="OnThemeModePillClick" Tag="Light">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="{StaticResource Glyph.Sun}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="Light" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnThemeDark" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Click="OnThemeModePillClick" Tag="Dark">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="{StaticResource Glyph.Moon}" FontFamily="{StaticResource Font.Icons}" FontSize="14" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="Dark" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </UniformGrid>
+
+                                <UniformGrid Columns="2" Margin="0,0,-12,14">
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Surface material" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="GlassModeBox">
+                                            <ComboBoxItem Content="Auto" />
+                                            <ComboBoxItem Content="Glass" />
+                                            <ComboBoxItem Content="Solid" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Motion mode" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="MotionModeBox">
+                                            <ComboBoxItem Content="Auto" />
+                                            <ComboBoxItem Content="Reduced" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                </UniformGrid>
+
+                                <Border CornerRadius="12" Padding="14,11" Margin="0,0,0,16"
+                                        Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock Text="Liquid glass transparency" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Border CornerRadius="8" Padding="9,2" HorizontalAlignment="Right" Background="{DynamicResource Brush.AccentTint}">
+                                                <TextBlock x:Name="GlassTransparencyLabel" Text="16%" FontFamily="{StaticResource Font.Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
+                                            </Border>
+                                        </Grid>
+                                        <Slider x:Name="GlassTransparencySlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                ToolTip="0% = opaque · 100% = transparent"
+                                                AutomationProperties.Name="Liquid glass transparency percentage"
+                                                ValueChanged="OnGlassTransparencyChanged" />
+                                        <Grid Margin="0,2,0,0">
+                                            <TextBlock Text="Opaque (0%)" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Left" />
+                                            <TextBlock Text="Transparent (100%)" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <TextBlock Text="Colour palette preset" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                        <ComboBox x:Name="PalettePresetBox" SelectionChanged="OnPalettePresetChanged" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                        <Button Style="{StaticResource GhostButton}" Padding="12,7" FontSize="12.5" Content="Customize preset" Margin="0,0,8,0" Click="OnCopyPresetToCustomClick" />
+                                        <Button Style="{StaticResource GhostButton}" Padding="12,7" FontSize="12.5" Content="Reset colours" Click="OnResetPaletteClick" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <WrapPanel x:Name="PaletteSwatchesStrip" Margin="0,0,0,12" />
+
+                                <TextBlock Text="Custom colour roles (click swatch or edit hex)" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" />
+                                <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,0,-12,10" />
+
+                                <TextBlock x:Name="PaletteContrastHint" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="PaletteSavedHint" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Brush.Success}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="GlassStatusHint" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Quality & Fidelity -->
+                        <Grid x:Name="SecQuality" Margin="0,0,0,10">
+                            <TextBlock Text="Quality &amp; Fidelity" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="12,5" FontSize="12"
+                                    Content="Set all to Maximum Fidelity" Click="OnSetAllQualityMaxClick" />
+                        </Grid>
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
+                            <StackPanel>
+                                <UniformGrid Columns="3" Margin="0,0,-8,8">
+                                    <Button x:Name="BtnQualityMax" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Tag="MaxFidelity" Click="OnGlobalQualityPillClick">
+                                        <TextBlock Text="Maximum Fidelity" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    </Button>
+                                    <Button x:Name="BtnQualityBalanced" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Tag="Balanced" Click="OnGlobalQualityPillClick">
+                                        <TextBlock Text="Balanced" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    </Button>
+                                    <Button x:Name="BtnQualityCompact" Margin="0,0,8,0" Style="{StaticResource GhostButton}" FontSize="13" Padding="12,9" Tag="Compact" Click="OnGlobalQualityPillClick">
+                                        <TextBlock Text="Compact" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    </Button>
+                                </UniformGrid>
+                                <TextBlock x:Name="GlobalQualityDesc" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" Margin="0,0,0,12" LineHeight="18" />
+
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Text="Screenshot capture resolution" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,5" />
+                                    <ComboBox x:Name="ResolutionQualityBox" SelectionChanged="OnResolutionPresetChanged" AutomationProperties.Name="Screenshot capture resolution" />
+                                </StackPanel>
+
+                                <Expander x:Name="AdvancedQualityExpander" IsExpanded="False" Margin="0,0,0,12">
+                                    <Expander.Header>
+                                        <TextBlock Text="Advanced per-feature controls (format, engine, MP4, GIF, OCR, scroll)" FontSize="12.5" FontWeight="SemiBold" />
+                                    </Expander.Header>
+                                    <UniformGrid Columns="2" Margin="0,0,-12,0">
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="ImageQualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="Capture engine" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CaptureQualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="MP4 recording (H.264, lossy)" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="Mp4QualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="GIF recording (8-bit, lossy)" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="GifQualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="Scrolling screenshots" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="ScrollQualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="OCR text extraction" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="OcrQualityBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="Default redaction mode" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="RedactDefaultBox" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,12">
+                                            <TextBlock Text="Library thumbnail quality" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="ThumbnailQualityBox" />
+                                        </StackPanel>
+                                    </UniformGrid>
+                                </Expander>
+
+                                <CheckBox x:Name="ChkPreserveDpi" Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Capture, Recording & OCR Behavior -->
+                        <TextBlock x:Name="SecCapture" Text="Capture, Recording &amp; OCR" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
+                            <StackPanel>
+                                <UniformGrid Columns="3" Margin="0,0,0,14">
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Capture delay (sec)" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                        <ComboBox x:Name="DelayBox">
+                                            <ComboBoxItem Content="0" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="3" />
+                                            <ComboBoxItem Content="5" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Record countdown (s)" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                        <ComboBox x:Name="CountdownBox">
+                                            <ComboBoxItem Content="0" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="3" />
+                                            <ComboBoxItem Content="5" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="OCR language" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                        <ComboBox x:Name="OcrLangBox" />
+                                    </StackPanel>
+                                </UniformGrid>
+
+                                <CheckBox x:Name="ChkFloatingToolbar" Content="Show spring floating toolbar after capture" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkQuickBubble" Content="Show floating live-screen Quick Menu orb" Margin="0,0,0,10" Checked="OnQuickBubbleToggled" Unchecked="OnQuickBubbleToggled" />
+                                <Border CornerRadius="12" Padding="12,9" Margin="0,0,0,12"
+                                        Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,6">
+                                            <TextBlock Text="Quick Menu shortcut (works when orb is hidden)" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                                            <Button Style="{StaticResource GhostButton}" Padding="10,3" FontSize="11.5" HorizontalAlignment="Right" Content="Test Quick Menu" Click="OnSummonQuickMenuClick" />
+                                        </Grid>
+                                        <WrapPanel>
+                                            <TextBlock x:Name="QuickMenuChordBadge" Text="Active: Ctrl+Alt+Shift+Q" FontFamily="{StaticResource Font.Mono}" FontSize="12" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                            <Button Style="{StaticResource GhostButton}" Padding="9,3" FontSize="11.5" Margin="0,0,6,0" Content="Ctrl+Alt+Shift+Q" Tag="Ctrl+Alt+Shift+Q" Click="OnQuickMenuPresetClick" />
+                                            <Button Style="{StaticResource GhostButton}" Padding="9,3" FontSize="11.5" Margin="0,0,6,0" Content="Ctrl+Alt+Space" Tag="Ctrl+Alt+Space" Click="OnQuickMenuPresetClick" />
+                                            <Button Style="{StaticResource GhostButton}" Padding="9,3" FontSize="11.5" Content="F9" Tag="F9" Click="OnQuickMenuPresetClick" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                                <CheckBox x:Name="ChkCopyAutoSave" Content="Copy also saves screenshot to disk" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkAutoCopy" Content="Auto-copy full-screen and saved captures" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkExcludeUi" Content="Exclude ShotSense UI from captures &amp; recordings" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkIncludeCursor" Content="Include mouse cursor in recordings" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkGifDither" Content="Floyd-Steinberg dithering for GIF gradients" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkStartup" Content="Start minimized to tray when signing in to Windows" Margin="0,0,0,10" />
+                                <CheckBox x:Name="ChkMinimizeToTray" Content="Keep running in system tray when closing window" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Global Shortcuts -->
+                        <TextBlock x:Name="SecShortcuts" Text="Global Shortcuts" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
+                            <StackPanel>
+                                <Border x:Name="ShortcutConflictBanner" Visibility="Collapsed" CornerRadius="10" Padding="11,8" Margin="0,0,0,12"
+                                        Background="{DynamicResource Brush.WarningTint}" BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1">
+                                    <TextBlock x:Name="ShortcutConflictText" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+                                </Border>
+                                <UniformGrid x:Name="HotkeysGrid" Columns="2" />
+                                <TextBlock Text="Click any box and press a new key combo (Backspace clears). Duplicates and blocked OS chords are flagged above."
+                                           FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Files & Storage -->
+                        <TextBlock x:Name="SecStorage" Text="Files &amp; Storage" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
+                            <StackPanel>
+                                <TextBlock Text="Save location" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SaveFolderBox" Grid.Column="0" Margin="0,0,8,0" TextChanged="OnStorageFieldChanged" />
+                                    <Button Grid.Column="1" Style="{StaticResource GhostButton}" Padding="13,6" Margin="0,0,6,0" Content="Browse" Click="OnBrowseFolderClick" />
+                                    <Button Grid.Column="2" Style="{StaticResource GhostButton}" Padding="13,6" Content="Reset" Click="OnResetFolderClick" />
+                                </Grid>
+                                <TextBlock x:Name="StorageStatusText" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,12" />
+
                                 <UniformGrid Columns="2" Margin="0,0,-12,0">
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="Screenshots, Studio &amp; Pin exports" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="ImageQualityBox" AutomationProperties.Name="Image export format and quality" />
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="File name prefix" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                        <TextBox x:Name="FilePrefixBox" Text="Shot" MaxLength="32" TextChanged="OnStorageFieldChanged" />
                                     </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="Capture engine (desktop source)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="CaptureQualityBox" AutomationProperties.Name="Capture engine" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="MP4 screen recording (H.264, lossy)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="Mp4QualityBox" AutomationProperties.Name="MP4 recording quality" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="GIF screen recording (GIF89a 8-bit, lossy)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="GifQualityBox" AutomationProperties.Name="GIF recording quality" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="Scrolling screenshots" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="ScrollQualityBox" AutomationProperties.Name="Scrolling capture quality" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="OCR text extraction" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="OcrQualityBox" AutomationProperties.Name="OCR quality" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="Redaction &amp; blur default" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="RedactDefaultBox" AutomationProperties.Name="Default redaction mode" />
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,12,14">
-                                        <TextBlock Text="Recent previews (thumbnails)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                        <ComboBox x:Name="ThumbnailQualityBox" AutomationProperties.Name="Thumbnail preview quality" />
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Bottom">
+                                        <TextBlock Text="Naming preview" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,4" />
+                                        <Border CornerRadius="8" Padding="10,7" Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
+                                            <TextBlock x:Name="FileNamePreviewText" Text="Shot_2026-12-30_20-45-00.png"
+                                                       FontFamily="{StaticResource Font.Mono}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                                        </Border>
                                     </StackPanel>
                                 </UniformGrid>
                             </StackPanel>
-                        </Expander>
+                        </Border>
 
-                        <CheckBox x:Name="ChkPreserveDpi" Style="{StaticResource ToggleSwitch}" FontSize="13.5"
-                                  Content="Tag exports with physical monitor DPI metadata (1:1 pixels unchanged)" Margin="0,2,0,0"
-                                  AutomationProperties.Name="Tag exports with physical monitor DPI metadata" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Capture, Output & Startup -->
-                <TextBlock Text="Capture, Output &amp; Startup" FontSize="14" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
-                    <StackPanel>
-                        <TextBlock Text="Save location" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                        <Grid Margin="0,0,0,16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SaveFolderBox" Style="{StaticResource StudioTextBox}" FontSize="13" Grid.Column="0" Margin="0,0,10,0" />
-                            <Button Grid.Column="1" Style="{StaticResource GhostButton}" FontSize="13" Padding="14,7" Content="Browse" Click="OnBrowseFolderClick" />
-                        </Grid>
-
-                        <UniformGrid Columns="3" Margin="0,0,0,16">
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Capture delay (sec)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="DelayBox">
-                                    <ComboBoxItem Content="0" />
-                                    <ComboBoxItem Content="2" />
-                                    <ComboBoxItem Content="3" />
-                                    <ComboBoxItem Content="5" />
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Record countdown (s)" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CountdownBox">
-                                    <ComboBoxItem Content="0" />
-                                    <ComboBoxItem Content="2" />
-                                    <ComboBoxItem Content="3" />
-                                    <ComboBoxItem Content="5" />
-                                </ComboBox>
-                            </StackPanel>
+                        <!-- Accessibility -->
+                        <TextBlock x:Name="SecAccessibility" Text="Accessibility" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,22">
                             <StackPanel>
-                                <TextBlock Text="OCR Language" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                                <ComboBox x:Name="OcrLangBox" />
-                            </StackPanel>
-                        </UniformGrid>
-
-                        <CheckBox x:Name="ChkFloatingToolbar" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Show spring floating toolbar after capture" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkQuickBubble" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Show floating live-screen Quick Menu bubble"
-                                  Margin="0,0,0,10" Checked="OnQuickBubbleToggled" Unchecked="OnQuickBubbleToggled" />
-                        <Border CornerRadius="14" Padding="12,10" Margin="0,0,0,14"
-                                Background="{DynamicResource Brush.InputBg}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,8">
-                                    <TextBlock Text="Quick Menu shortcut (works when bubble is hidden)" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="12,4" FontSize="12"
-                                            HorizontalAlignment="Right" Content="Test Quick Menu" Click="OnSummonQuickMenuClick" />
-                                </Grid>
-                                <WrapPanel>
-                                    <TextBlock x:Name="QuickMenuChordBadge" Text="Active: Ctrl+Alt+Shift+Q" FontFamily="{StaticResource Font.Mono}"
-                                               FontSize="12.5" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12" Margin="0,0,8,0"
-                                            Content="Ctrl+Alt+Shift+Q" Tag="Ctrl+Alt+Shift+Q" Click="OnQuickMenuPresetClick" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12" Margin="0,0,8,0"
-                                            Content="Ctrl+Alt+Space" Tag="Ctrl+Alt+Space" Click="OnQuickMenuPresetClick" />
-                                    <Button Style="{StaticResource GhostButton}" Padding="10,4" FontSize="12"
-                                            Content="F9" Tag="F9" Click="OnQuickMenuPresetClick" />
-                                </WrapPanel>
+                                <TextBlock x:Name="A11yStatusText" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                                <TextBlock Text="Navigation shortcuts: Alt+1 Home · Alt+2 Studio · Alt+3 Library · Alt+4 Tools · Alt+5 Settings · Ctrl+O Open File · Esc cancels overlays and dialogs."
+                                           FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" LineHeight="18" />
                             </StackPanel>
                         </Border>
-                        <CheckBox x:Name="ChkCopyAutoSave" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Copy also saves screenshot to disk" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkAutoCopy" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Auto-copy full-screen and saved captures" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkExcludeUi" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Exclude ShotSense UI from captures &amp; recordings" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkIncludeCursor" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Include mouse cursor in recordings" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkGifDither" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Floyd-Steinberg dithering for GIF gradients" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkStartup" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Start minimized to tray when I sign in to Windows" Margin="0,0,0,12" />
-                        <CheckBox x:Name="ChkMinimizeToTray" Style="{StaticResource ToggleSwitch}" FontSize="13.5" Content="Keep running in system tray when closing hub" />
-                    </StackPanel>
-                </Border>
 
-                <!-- Rebindable Global Shortcuts -->
-                <TextBlock Text="Global Shortcuts (click box &amp; press new combo)" FontSize="14" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
-                    <UniformGrid x:Name="HotkeysGrid" Columns="2" />
-                </Border>
-
-                <!-- In-App Updates (GitHub Releases) -->
-                <TextBlock Text="Updates" FontSize="14" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,10" />
-                <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1" CornerRadius="20" Padding="18" Margin="0,0,0,18">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,12">
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.1.0" FontSize="15" FontWeight="SemiBold" />
-                                <TextBlock x:Name="UpdateStatusText" Text="Updates download and install the Inno Setup package directly in place."
-                                           FontSize="12.5" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        <!-- Updates & About -->
+                        <TextBlock x:Name="SecUpdates" Text="Updates &amp; About" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionCard}" Margin="0,0,0,18">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.2.0" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="UpdateStatusText" Text="Updates download and verify the SHA-256 Inno Setup installer in place."
+                                                   FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource GhostButton}" FontSize="12" Padding="11,6" Margin="0,0,8,0" Content="Open logs" Click="OnOpenLogsClick" />
+                                        <Button x:Name="BtnCheckUpdates" Style="{StaticResource GhostButton}" FontSize="12" Padding="12,6" Content="Check for updates" Click="OnCheckUpdatesClick" />
+                                        <Button x:Name="BtnInstallUpdate" Visibility="Collapsed" Style="{StaticResource PrimaryButton}" FontSize="12.5"
+                                                Content="Install &amp; restart" Margin="8,0,0,0" Click="OnInstallUpdateClick" />
+                                    </StackPanel>
+                                </Grid>
+                                <ProgressBar x:Name="UpdateSettingsProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,12"
+                                             Minimum="0" Maximum="1" Value="0" Foreground="{DynamicResource Brush.Accent}"
+                                             Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
+                                <CheckBox x:Name="ChkAutoCheckUpdates" Content="Check for updates automatically on startup" Margin="0,0,0,10" />
+                                <TextBlock Text="GitHub repository (owner/repo)" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,4" />
+                                <TextBox x:Name="UpdateRepoBox" Margin="0,0,0,10" />
+                                <TextBlock Text="Local &amp; offline only (no cloud uploads). Video recording is video-only (no audio capture or in-app timeline trim). MP4 H.264, 8-bit GIF89a, and JPEG are lossy formats."
+                                           FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" LineHeight="17" />
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnCheckUpdates" Style="{StaticResource GhostButton}" FontSize="12.5" Padding="12,7" Content="Check for updates" Click="OnCheckUpdatesClick" />
-                                <Button x:Name="BtnInstallUpdate" Visibility="Collapsed" Style="{StaticResource PrimaryButton}" FontSize="13"
-                                        Content="Install &amp; restart" Margin="8,0,0,0" Click="OnInstallUpdateClick" />
-                            </StackPanel>
-                        </Grid>
-                        <ProgressBar x:Name="UpdateSettingsProgress" Visibility="Collapsed" Height="4" Margin="0,0,0,12"
-                                     Minimum="0" Maximum="1" Value="0" Foreground="{DynamicResource Brush.Accent}"
-                                     Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
-                        <CheckBox x:Name="ChkAutoCheckUpdates" Style="{StaticResource ToggleSwitch}" FontSize="13.5"
-                                  Content="Check for updates automatically on startup" Margin="0,0,0,12" />
-                        <TextBlock Text="GitHub repository (owner/repo)" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,0,5" />
-                        <TextBox x:Name="UpdateRepoBox" Style="{StaticResource StudioTextBox}" FontSize="13" />
-                    </StackPanel>
-                </Border>
+                        </Border>
 
-                <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource PrimaryButton}" FontSize="13.5" MinHeight="38" Padding="18,8" Content="Save preferences" Click="OnSaveSettingsClick" />
-                    <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="16,8" Content="Reset shortcuts" Margin="10,0,0,0" Click="OnResetHotkeysClick" />
-                    <TextBlock x:Name="SettingsSavedLabel" Foreground="{DynamicResource Brush.Success}" FontSize="13"
-                               VerticalAlignment="Center" Margin="14,0,0,0" />
-                </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
+                        <!-- Sticky Save Bar -->
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PrimaryButton}" FontSize="13" MinHeight="36" Padding="18,7" Content="Save preferences" Click="OnSaveSettingsClick" />
+                            <Button Style="{StaticResource GhostButton}" FontSize="12.5" Padding="14,7" Content="Reset shortcuts" Margin="10,0,0,0" Click="OnResetHotkeysClick" />
+                            <TextBlock x:Name="SettingsSavedLabel" Foreground="{DynamicResource Brush.Success}" FontSize="12.5"
+                                       VerticalAlignment="Center" Margin="14,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
 
         <!-- Minimal Status Footer -->
-        <Border Grid.Row="2" Background="Transparent" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,0">
+        <Border Grid.Row="2" Background="Transparent" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,0">
             <Grid>
                 <TextBlock x:Name="FooterStatusText" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}"
                            VerticalAlignment="Center" Text="Ready · Global hotkeys active in tray" />
-                <TextBlock Text="v1.1.0 · Local &amp; offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
+                <TextBlock x:Name="FooterVersionText" Text="v1.2.0 · Offline" FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
                            Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
         </Border>
 
-        <!-- Drag & Drop Overlay for opening ANY external file -->
+        <!-- Drag & Drop Overlay -->
         <Border x:Name="DropOverlay" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
                 Background="{DynamicResource Brush.GlassTintSolid}" BorderBrush="{DynamicResource Brush.Accent}"
-                BorderThickness="2.5" CornerRadius="22" Margin="8">
+                BorderThickness="2" CornerRadius="20" Margin="8">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border Width="68" Height="68" CornerRadius="22" Background="{DynamicResource Brush.Accent}" Margin="0,0,0,14" HorizontalAlignment="Center">
-                    <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="32"
+                <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource Brush.Accent}" Margin="0,0,0,12" HorizontalAlignment="Center">
+                    <TextBlock Text="{StaticResource Glyph.OpenFile}" FontFamily="{StaticResource Font.Icons}" FontSize="24"
                                Foreground="{DynamicResource Brush.TextOnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <TextBlock Text="Drop file to open in ShotSense" FontFamily="{StaticResource Font.Display}"
-                           FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" HorizontalAlignment="Center" />
-                <TextBlock Text="PNG, JPG, BMP, TIFF, WebP, GIF, ICO, MP4 — works identically to captures"
+                           FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="PNG, JPG, BMP, TIFF, WebP, GIF, ICO, MP4"
                            FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" HorizontalAlignment="Center" Margin="0,4,0,0" />
             </StackPanel>
         </Border>

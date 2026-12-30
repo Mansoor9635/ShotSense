@@ -25,6 +25,7 @@
     <sys:Double x:Key="Space.5">20</sys:Double>
     <sys:Double x:Key="Space.6">24</sys:Double>
     <sys:Double x:Key="Space.8">32</sys:Double>
+    <sys:Double x:Key="Space.10">40</sys:Double>
 
     <Thickness x:Key="Pad.XS">8,4</Thickness>
     <Thickness x:Key="Pad.SM">12,6</Thickness>
@@ -34,11 +35,12 @@
     <Thickness x:Key="Pad.Pill">8,4</Thickness>
 
     <!-- Corner Radii (soft, rounded Liquid Glass theme) -->
-    <CornerRadius x:Key="Radius.Control">12</CornerRadius>
-    <CornerRadius x:Key="Radius.Card">20</CornerRadius>
-    <CornerRadius x:Key="Radius.Popover">20</CornerRadius>
-    <CornerRadius x:Key="Radius.Window">24</CornerRadius>
-    <CornerRadius x:Key="Radius.Pill">28</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">10</CornerRadius>
+    <CornerRadius x:Key="Radius.Card">16</CornerRadius>
+    <CornerRadius x:Key="Radius.Popover">18</CornerRadius>
+    <CornerRadius x:Key="Radius.Window">22</CornerRadius>
+    <CornerRadius x:Key="Radius.Pill">24</CornerRadius>
+    <CornerRadius x:Key="Radius.Badge">8</CornerRadius>
 
     <!-- Control Heights -->
     <sys:Double x:Key="Size.ControlHeight">32</sys:Double>
@@ -46,10 +48,12 @@
     <sys:Double x:Key="Size.IconBtnCompact">28</sys:Double>
     <sys:Double x:Key="Size.TitleBar">44</sys:Double>
 
-    <!-- Motion Durations (150-300ms targets) -->
+    <!-- Motion Durations & Spring Tokens (140-260ms precision targets) -->
     <sys:Double x:Key="Motion.FastMs">150</sys:Double>
     <sys:Double x:Key="Motion.StandardMs">200</sys:Double>
     <sys:Double x:Key="Motion.EnterMs">220</sys:Double>
-    <sys:Double x:Key="Motion.ConfirmMs">180</sys:Double>
+    <sys:Double x:Key="Motion.ConfirmMs">240</sys:Double>
+    <sys:Double x:Key="Motion.SpringStiffness">340</sys:Double>
+    <sys:Double x:Key="Motion.SpringDamping">28</sys:Double>
 
 </ResourceDictionary>

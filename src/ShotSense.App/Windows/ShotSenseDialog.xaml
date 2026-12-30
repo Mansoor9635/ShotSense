@@ -1,0 +1,53 @@
+<Window x:Class="ShotSense.App.Windows.ShotSenseDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotSense"
+        Width="428"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        KeyDown="OnKeyDown">
+    <Border Margin="14" CornerRadius="18" Background="{DynamicResource Brush.Surface}"
+            BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270" Opacity="0.34" Color="Black" />
+        </Border.Effect>
+        <StackPanel Margin="20,18,20,16">
+            <Grid Margin="0,0,0,10" Background="Transparent" MouseLeftButtonDown="OnDrag">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="IconBadge" Grid.Column="0" Width="32" Height="32" CornerRadius="10"
+                        Margin="0,0,12,0" VerticalAlignment="Center"
+                        Background="{DynamicResource Brush.AccentTint}">
+                    <TextBlock x:Name="IconGlyph" Text="{StaticResource Glyph.Info}"
+                               FontFamily="{StaticResource Font.Icons}" FontSize="15"
+                               Foreground="{DynamicResource Brush.Accent}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock x:Name="TitleText" Grid.Column="1" Text="ShotSense"
+                           FontFamily="{StaticResource Font.Display}" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
+
+            <TextBlock x:Name="MessageText" FontSize="12.5" LineHeight="19"
+                       Foreground="{DynamicResource Brush.TextSecondary}"
+                       TextWrapping="Wrap" Margin="44,0,0,18" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="BtnCancel" Style="{StaticResource GhostButton}" Visibility="Collapsed"
+                        Padding="14,6" Margin="0,0,8,0" Click="OnCancelClick" />
+                <Button x:Name="BtnSecondary" Style="{StaticResource GhostButton}" Visibility="Collapsed"
+                        Padding="14,6" Margin="0,0,8,0" Click="OnSecondaryClick" />
+                <Button x:Name="BtnPrimary" Style="{StaticResource PrimaryButton}"
+                        Padding="16,6" IsDefault="True" Click="OnPrimaryClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

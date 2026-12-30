@@ -30,10 +30,13 @@ public partial class AnnotationEditorWindow : Window
     private readonly Action<string>? _onOpenExternalFile;
     private readonly Func<string, string> _nextOutputPath;
     private readonly DispatcherTimer _toastTimer;
+    private readonly DispatcherTimer _confirmIconTimer;
 
     private string _activeDock = "Draw";
     private AnnotationTool _activeDrawTool = AnnotationTool.Arrow;
     private AnnotationTool _activeRedactTool = AnnotationTool.Redact; // Blackout recommended default!
+    private Rect? _pendingCropRect;
+    private System.Windows.Point _measureStart;
     private double _zoom = 1.0;
     private bool _exportedOrSaved;
     private OcrExtractionResult? _lastOcr;
@@ -79,14 +82,15 @@ public partial class AnnotationEditorWindow : Window
         };
         EditorCanvas.CropRequested += rect =>
         {
-            EditorCanvas.ApplyCrop(rect);
-            if (EditorCanvas.BaseFrame is { } f)
-            {
-                CanvasHost.Width = f.Width;
-                CanvasHost.Height = f.Height;
-            }
-            ShowToast("Cropped");
-            FitToViewport();
+            _pendingCropRect = rect;
+            Canvas.SetLeft(PendingCropRectVisual, Math.Floor(rect.X));
+            Canvas.SetTop(PendingCropRectVisual, Math.Floor(rect.Y));
+            PendingCropRectVisual.Width = Math.Max(1, Math.Ceiling(rect.Right) - Math.Floor(rect.X));
+            PendingCropRectVisual.Height = Math.Max(1, Math.Ceiling(rect.Bottom) - Math.Floor(rect.Y));
+            PendingCropRectVisual.Visibility = Visibility.Visible;
+            CropDimsText.Text = $"{PendingCropRectVisual.Width:0} × {PendingCropRectVisual.Height:0} px";
+            CropConfirmBar.Visibility = Visibility.Visible;
+            StatusText.Text = "Press Enter or click Apply crop — Esc cancels.";
         };
         EditorCanvas.OcrTextClicked += word =>
         {
@@ -99,6 +103,16 @@ public partial class AnnotationEditorWindow : Window
         {
             _toastTimer.Stop();
             ConfirmToast.Visibility = Visibility.Collapsed;
+        };
+
+        _confirmIconTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        _confirmIconTimer.Tick += (_, _) =>
+        {
+            _confirmIconTimer.Stop();
+            SaveGlyph.Text = (string)FindResource("Glyph.Save");
+            SaveBtnLabel.Text = "Save";
+            CopyGlyph.Text = (string)FindResource("Glyph.Copy");
+            CopyBtnLabel.Text = "Copy";
         };
 
         UpdateUndoRedoButtons();
@@ -151,6 +165,12 @@ public partial class AnnotationEditorWindow : Window
 
         if (mode != "OCR")
             EditorCanvas.SetOcrOverlay(_lastOcr, false);
+        if (mode != "Crop")
+            ClearPendingCrop();
+        StudioMeasureCanvas.Width = CanvasHost.Width;
+        StudioMeasureCanvas.Height = CanvasHost.Height;
+        StudioMeasureCanvas.Visibility = mode == "Measure" ? Visibility.Visible : Visibility.Collapsed;
+        EditorCanvas.IsHitTestVisible = mode != "Measure";
 
         InspectorTitle.Text = mode;
         InspectorContent.Children.Clear();
@@ -164,7 +184,7 @@ public partial class AnnotationEditorWindow : Window
 
             case "Crop":
                 EditorCanvas.SetTool(AnnotationTool.Crop);
-                AddHint("Drag a rectangle directly on the canvas to crop cleanly at full native resolution.");
+                AddHint("Drag a rectangle on the canvas, then confirm with Apply crop (Enter) or Cancel (Esc).");
                 break;
 
             case "Draw":
@@ -183,6 +203,22 @@ public partial class AnnotationEditorWindow : Window
                 AddColorSwatches();
                 AddLabel("Stroke width");
                 AddSlider(2, 18, EditorCanvas.Thickness, v => EditorCanvas.Thickness = v);
+                AddLabel($"Opacity ({Math.Round(EditorCanvas.AnnotationOpacity * 100)}%)");
+                AddSlider(0.2, 1.0, EditorCanvas.AnnotationOpacity, v => EditorCanvas.AnnotationOpacity = v);
+                if (_activeDrawTool is AnnotationTool.Rectangle or AnnotationTool.Ellipse)
+                {
+                    var fillChk = new CheckBox
+                    {
+                        Content = "Fill shape tint",
+                        Style = (Style)FindResource("ToggleSwitch"),
+                        IsChecked = EditorCanvas.ShapeFilled,
+                        FontSize = 12,
+                        Margin = new Thickness(0, 0, 0, 10)
+                    };
+                    fillChk.Checked += (_, _) => EditorCanvas.ShapeFilled = true;
+                    fillChk.Unchecked += (_, _) => EditorCanvas.ShapeFilled = false;
+                    InspectorContent.Children.Add(fillChk);
+                }
                 break;
 
             case "Text":
@@ -191,7 +227,26 @@ public partial class AnnotationEditorWindow : Window
                 AddColorSwatches();
                 AddLabel("Font size");
                 AddSlider(12, 48, EditorCanvas.FontSize, v => EditorCanvas.FontSize = v);
-                AddHint("Click anywhere on the screenshot to type inline. Press Enter to commit.");
+                AddLabel($"Opacity ({Math.Round(EditorCanvas.AnnotationOpacity * 100)}%)");
+                AddSlider(0.25, 1.0, EditorCanvas.AnnotationOpacity, v => EditorCanvas.AnnotationOpacity = v);
+                var boldChk = new CheckBox
+                {
+                    Content = "Bold weight",
+                    Style = (Style)FindResource("ToggleSwitch"),
+                    IsChecked = EditorCanvas.TextBold,
+                    FontSize = 12,
+                    Margin = new Thickness(0, 0, 0, 10)
+                };
+                boldChk.Checked += (_, _) => EditorCanvas.TextBold = true;
+                boldChk.Unchecked += (_, _) => EditorCanvas.TextBold = false;
+                InspectorContent.Children.Add(boldChk);
+                AddHint("Click anywhere on the image to type inline. Press Enter to commit.");
+                break;
+
+            case "Measure":
+                StudioMeasureLine.Visibility = Visibility.Collapsed;
+                StudioMeasureBadge.Visibility = Visibility.Collapsed;
+                AddHint("Drag anywhere across the image to measure Euclidean distance, Δx × Δy, and angle in exact image pixels.");
                 break;
 
             case "Redact":
@@ -445,11 +500,82 @@ public partial class AnnotationEditorWindow : Window
         }
     }
 
+    private void ClearPendingCrop()
+    {
+        _pendingCropRect = null;
+        PendingCropRectVisual.Visibility = Visibility.Collapsed;
+        CropConfirmBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnConfirmCropClick(object sender, RoutedEventArgs e)
+    {
+        if (_pendingCropRect is not { } rect) return;
+        ClearPendingCrop();
+        EditorCanvas.ApplyCrop(rect);
+        if (EditorCanvas.BaseFrame is { } f)
+        {
+            CanvasHost.Width = f.Width;
+            CanvasHost.Height = f.Height;
+            StudioMeasureCanvas.Width = f.Width;
+            StudioMeasureCanvas.Height = f.Height;
+        }
+        ShowToast("Cropped at native resolution");
+        FitToViewport();
+    }
+
+    private void OnCancelCropClick(object sender, RoutedEventArgs e)
+    {
+        ClearPendingCrop();
+        StatusText.Text = "Crop cancelled.";
+    }
+
+    private void OnStudioMeasureDown(object sender, MouseButtonEventArgs e)
+    {
+        _measureStart = e.GetPosition(StudioMeasureCanvas);
+        StudioMeasureLine.X1 = _measureStart.X;
+        StudioMeasureLine.Y1 = _measureStart.Y;
+        StudioMeasureLine.X2 = _measureStart.X;
+        StudioMeasureLine.Y2 = _measureStart.Y;
+        StudioMeasureLine.Visibility = Visibility.Visible;
+        StudioMeasureBadge.Visibility = Visibility.Visible;
+        StudioMeasureCanvas.CaptureMouse();
+    }
+
+    private void OnStudioMeasureMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!StudioMeasureCanvas.IsMouseCaptured) return;
+        var p = e.GetPosition(StudioMeasureCanvas);
+        StudioMeasureLine.X2 = p.X;
+        StudioMeasureLine.Y2 = p.Y;
+        double dx = Math.Abs(p.X - _measureStart.X);
+        double dy = Math.Abs(p.Y - _measureStart.Y);
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        double deg = Math.Atan2(p.Y - _measureStart.Y, p.X - _measureStart.X) * (180.0 / Math.PI);
+        StudioMeasureText.Text = $"{dist:F1} px  ({dx:F0}×{dy:F0})  {deg:F0}°";
+        Canvas.SetLeft(StudioMeasureBadge, Math.Clamp((_measureStart.X + p.X) / 2 + 10, 4, Math.Max(4, StudioMeasureCanvas.Width - 165)));
+        Canvas.SetTop(StudioMeasureBadge, Math.Clamp((_measureStart.Y + p.Y) / 2 - 26, 4, Math.Max(4, StudioMeasureCanvas.Height - 28)));
+        StatusText.Text = $"Measured {StudioMeasureText.Text} (image pixels)";
+    }
+
+    private void OnStudioMeasureUp(object sender, MouseButtonEventArgs e)
+    {
+        StudioMeasureCanvas.ReleaseMouseCapture();
+        if (!string.IsNullOrEmpty(StudioMeasureText.Text))
+        {
+            System.Windows.Clipboard.SetText(StudioMeasureText.Text);
+            ShowToast($"Copied {StudioMeasureText.Text}");
+        }
+    }
+
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
         FrameBitmapBridge.CopyToClipboard(bmp);
         _exportedOrSaved = true;
+        CopyGlyph.Text = (string)FindResource("Glyph.Check");
+        CopyBtnLabel.Text = "Copied";
+        _confirmIconTimer.Stop();
+        _confirmIconTimer.Start();
         ShowToast("Copied lossless PNG to clipboard");
     }
 
@@ -484,6 +610,10 @@ public partial class AnnotationEditorWindow : Window
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
         FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName, _settings.JpegQuality);
         _exportedOrSaved = true;
+        SaveGlyph.Text = (string)FindResource("Glyph.Check");
+        SaveBtnLabel.Text = "Saved";
+        _confirmIconTimer.Stop();
+        _confirmIconTimer.Start();
         _onSavedToFile?.Invoke(dlg.FileName);
         ShowToast($"Saved {System.IO.Path.GetFileName(dlg.FileName)}");
     }
@@ -533,17 +663,20 @@ public partial class AnnotationEditorWindow : Window
     {
         if (!_exportedOrSaved && EditorCanvas.IsDirty)
         {
-            var choice = System.Windows.MessageBox.Show(
-                "You have unexported edits in ShotSense Studio. Copy to clipboard before closing?",
-                "ShotSense Studio",
-                MessageBoxButton.YesNoCancel,
-                MessageBoxImage.Question);
-            if (choice == MessageBoxResult.Cancel)
+            var choice = ShotSenseDialog.Show(
+                this,
+                "Unsaved edits",
+                "You have unexported edits in ShotSense Studio. Would you like to copy the flattened image before closing?",
+                ShotSenseDialogTone.Question,
+                primaryLabel: "Copy & Close",
+                secondaryLabel: "Discard",
+                cancelLabel: "Cancel");
+            if (choice == ShotSenseDialogResult.Cancel)
             {
                 e.Cancel = true;
                 return;
             }
-            if (choice == MessageBoxResult.Yes)
+            if (choice == ShotSenseDialogResult.Primary)
                 OnCopyClick(this, new RoutedEventArgs());
         }
     }
@@ -572,6 +705,12 @@ public partial class AnnotationEditorWindow : Window
             }
         }
 
+        if (_pendingCropRect is not null)
+        {
+            if (e.Key == Key.Enter) { OnConfirmCropClick(sender, e); e.Handled = true; return; }
+            if (e.Key == Key.Escape) { OnCancelCropClick(sender, e); e.Handled = true; return; }
+        }
+
         switch (e.Key)
         {
             case Key.Delete: EditorCanvas.DeleteSelected(); break;
@@ -588,6 +727,7 @@ public partial class AnnotationEditorWindow : Window
             case Key.D: _activeRedactTool = AnnotationTool.Redact; SetDockMode("Redact"); break;
             case Key.B: _activeRedactTool = AnnotationTool.Blur; SetDockMode("Redact"); break;
             case Key.M: _activeRedactTool = AnnotationTool.Pixelate; SetDockMode("Redact"); break;
+            case Key.U: SetDockMode("Measure"); break;
             case Key.O: SetDockMode("OCR"); break;
         }
     }

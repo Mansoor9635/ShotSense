@@ -4,13 +4,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Diagnostics;
+using ShotSense.Core.Effects;
+using ShotSense.Core.Library;
 using ShotSense.Core.Media;
 using ShotSense.Core.Ocr;
 using ShotSense.Core.Physics;
@@ -21,12 +22,17 @@ namespace ShotSense.App.Windows;
 
 public sealed record RecentCaptureEntry(
     string FilePath,
-    string Kind, // "PNG" | "JPG" | "MP4" | "GIF"
+    string Kind, // "PNG" | "JPG" | "TIF" | "BMP" | "WEBP" | "ICO" | "MP4" | "GIF"
     DateTime Timestamp,
-    BitmapSource? Thumbnail);
+    BitmapSource? Thumbnail,
+    long SizeBytes = 0,
+    bool Exists = true,
+    bool IsExternal = false);
 
 public partial class MainHubWindow : Window
 {
+    private static readonly string[] NavOrder = ["Home", "Studio", "Library", "Tools", "Settings"];
+
     private static readonly (string Key, string Label)[] HotkeyRows =
     [
         ("Region", "Region capture"),
@@ -61,13 +67,18 @@ public partial class MainHubWindow : Window
     private readonly Action _onRestoreDeletedFile;
     private readonly Action _onFinalizeDeletedFile;
     private readonly Action _onSettingsSaved;
+
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (Border Swatch, TextBox HexBox)> _colorEditors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<LibraryItemInfo> _libraryItems = [];
+    private readonly HashSet<string> _blockedHotkeyActions = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _deleteUndoTimer;
     private readonly DispatcherTimer _transparencySaveTimer;
     private DateTime _deleteUndoDeadlineUtc;
     private const double UndoDurationMs = 5000.0;
     private string _pendingThemeMode = "System";
+    private string _activeNav = "Home";
+    private string _libraryCategory = "All";
     private UpdateReleaseInfo? _pendingUpdate;
     private bool _loadingUi;
 
@@ -127,17 +138,17 @@ public partial class MainHubWindow : Window
         BuildPaletteSwatchesStrip();
         BuildCustomColorEditors();
         LoadSettingsUi();
-        HighlightActiveTab(isCapture: true);
         UpdateHeaderSubtitle();
-
-        foreach (var tile in GetLauncherTiles())
-            Attach3DTileTilt(tile);
+        RefreshRecoveryBanner();
+        UpdateContrastInspector();
+        UpdateStorageValidation();
+        UpdateAccessibilitySummary();
+        SwitchDestination("Home");
 
         Loaded += (_, _) =>
         {
             WindowBackdropService.Apply(this, BackdropKind.Mica, _settings, excludeFromCapture: true);
-            StartHeroPrismAnimation();
-            PlayCaptureCascade();
+            _ = RefreshLibraryFromDiskAsync();
         };
         Closed += (_, _) =>
         {
@@ -156,23 +167,47 @@ public partial class MainHubWindow : Window
             HighlightThemeModeButtons();
             HighlightGlobalQualityPills();
             HighlightActivePaletteChip();
+            HighlightLibraryCategoryChips();
             RefreshTabTextColors();
             bool prev = _loadingUi;
             _loadingUi = true;
             SelectComboTag(PalettePresetBox, _settings.ColorPalettePreset);
             _loadingUi = prev;
             RefreshCustomColorEditorValues();
-            StartHeroPrismAnimation();
+            UpdateAccessibilitySummary();
         });
     }
 
-    private Button[] GetLauncherTiles() =>
-        [TileRegion, TileWindow, TileFullscreen, TileScroll, TileRecordMp4, TileRecordGif, TileOcr, TileRuler, TilePicker];
-
     public void SetStatus(string text) => Dispatcher.BeginInvoke(() => FooterStatusText.Text = text);
 
-    // Restore banner intentionally appears ONLY after a file is deleted (never on routine captures/open).
-    public void RefreshRecoveryBanner() { }
+    public void ReportHotkeyRegistrationIssues(IEnumerable<string> blockedActionKeys)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _blockedHotkeyActions.Clear();
+            foreach (var k in blockedActionKeys)
+                _blockedHotkeyActions.Add(k);
+            UpdateShortcutConflictUi();
+        });
+    }
+
+    public void NavigateTo(string destination)
+    {
+        Dispatcher.BeginInvoke(() => SwitchDestination(destination));
+    }
+
+    public void RefreshRecoveryBanner()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            bool hasRec = CaptureRecoveryStore.HasRecoverableCapture;
+            BtnRestoreLastHome.Visibility = hasRec ? Visibility.Visible : Visibility.Collapsed;
+            BtnStudioResume.Visibility = hasRec ? Visibility.Visible : Visibility.Collapsed;
+            StudioResumeDesc.Text = hasRec
+                ? "A recent recovery snapshot is available to reopen at native physical resolution."
+                : "Start a capture or open a file to edit at native physical resolution.";
+        });
+    }
 
     public void ShowDeleteUndoBanner(string fileName)
     {
@@ -227,16 +262,19 @@ public partial class MainHubWindow : Window
 
     private void UpdateHeaderSubtitle()
     {
-        string capLabel = _settings.ActiveCaptureProfile.ForceGdi
-            ? "GDI BitBlt"
-            : (_getBackendName().Contains("DXGI") ? "DXGI D3D11" : "GDI");
-        SubtitleStatus.Text = $"{capLabel} · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel} · MP4 {_settings.ActiveMp4Profile.ShortLabel} · {GlassCapabilityService.GetStatusSummary(_settings)}";
+        string capShort = _settings.ActiveCaptureProfile.ForceGdi
+            ? "GDI"
+            : (_getBackendName().Contains("DXGI") ? "DXGI" : "GDI");
+        string ver = typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.2.0";
+        HeaderBadgeText.Text = $"{capShort} · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel}";
+        SubtitleStatus.Text = $"{capShort} · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel} · {GlassCapabilityService.GetStatusSummary(_settings)}";
         GlassStatusHint.Text = $"Active rendering mode: {GlassCapabilityService.GetStatusSummary(_settings)}";
+        FooterVersionText.Text = $"v{ver} · Offline";
 
-        DescFullscreen.Text = $"All monitors · {_settings.ActiveResolutionProfile.ShortLabel} · {_settings.ActiveImageProfile.ShortLabel}";
-        DescScroll.Text = $"{_settings.ActiveScrollProfile.ShortLabel} · native BGRA";
+        DescFullscreen.Text = $"All monitors · {_settings.ActiveImageProfile.ShortLabel}";
+        DescScroll.Text = $"Scroll Capture ({_settings.ActiveScrollProfile.ShortLabel})";
         DescRecordMp4.Text = $"H.264 · {_settings.ActiveMp4Profile.ShortLabel} (lossy)";
-        DescRecordGif.Text = $"{_settings.ActiveGifProfile.ShortLabel} · 8-bit";
+        DescRecordGif.Text = $"Record GIF ({_settings.ActiveGifProfile.ShortLabel})";
 
         KeyRegion.Text = _settings.GetHotkey("Region");
         KeyWindow.Text = _settings.GetHotkey("Window");
@@ -255,79 +293,111 @@ public partial class MainHubWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            // Update Home strip (top 6)
             RecentStripPanel.Children.Clear();
-            EmptyHistoryText.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyHistoryPanel.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var entry in entries)
-            {
-                var card = new Border
-                {
-                    Width = 152,
-                    Margin = new Thickness(0, 0, 10, 0),
-                    Background = (System.Windows.Media.Brush)FindResource("Brush.InputBg"),
-                    BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.Border"),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(10),
-                    Padding = new Thickness(6),
-                    Cursor = System.Windows.Input.Cursors.Hand
-                };
+            foreach (var entry in entries.Take(6))
+                RecentStripPanel.Children.Add(BuildRecentCard(entry, 166));
 
-                var stack = new StackPanel();
-                var previewHost = new Border
-                {
-                    Height = 76,
-                    CornerRadius = new CornerRadius(6),
-                    Background = (System.Windows.Media.Brush)FindResource("Brush.Canvas"),
-                    ClipToBounds = true
-                };
+            // Update Studio editable images wrap
+            StudioRecentWrap.Children.Clear();
+            var editable = entries.Where(e => MediaLibraryHelper.IsImageKind(e.Kind) || MediaLibraryHelper.IsGifKind(e.Kind)).Take(8).ToList();
+            StudioEmptyText.Visibility = editable.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var entry in editable)
+                StudioRecentWrap.Children.Add(BuildRecentCard(entry, 152));
 
-                if (entry.Thumbnail is not null)
-                {
-                    previewHost.Child = new System.Windows.Controls.Image { Source = entry.Thumbnail, Stretch = Stretch.UniformToFill };
-                }
-                else
-                {
-                    previewHost.Child = new TextBlock
-                    {
-                        Text = entry.Kind,
-                        Foreground = (System.Windows.Media.Brush)FindResource("Brush.Accent"),
-                        FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                        FontWeight = FontWeights.SemiBold,
-                        FontSize = 14,
-                        HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                }
-
-                previewHost.MouseLeftButtonDown += (_, _) => _openRecent(entry.FilePath);
-                stack.Children.Add(previewHost);
-
-                stack.Children.Add(new TextBlock
-                {
-                    Text = $"{entry.Kind} · {entry.Timestamp:HH:mm:ss}",
-                    Foreground = (System.Windows.Media.Brush)FindResource("Brush.TextMuted"),
-                    FontSize = 10,
-                    FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                    Margin = new Thickness(2, 6, 2, 4)
-                });
-
-                var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-                if (entry.Kind is "PNG" or "JPG" or "TIF" or "BMP" or "WEBP" or "ICO")
-                {
-                    actions.Children.Add(MakeMiniAction("Copy", () => _copyRecent(entry.FilePath)));
-                    actions.Children.Add(MakeMiniAction("Pin", () => _pinRecent(entry.FilePath)));
-                }
-                else
-                {
-                    actions.Children.Add(MakeMiniAction("Open", () => _openRecent(entry.FilePath)));
-                }
-                actions.Children.Add(MakeMiniAction("Delete", () => _deleteRecent(entry.FilePath)));
-                stack.Children.Add(actions);
-
-                card.Child = stack;
-                RecentStripPanel.Children.Add(card);
-            }
+            // Keep Library in sync when new captures/deletes occur
+            if (IsLoaded)
+                _ = RefreshLibraryFromDiskAsync();
         });
+    }
+
+    private Border BuildRecentCard(RecentCaptureEntry entry, double width)
+    {
+        var card = new Border
+        {
+            Width = width,
+            Margin = new Thickness(0, 0, 10, 6),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(6),
+            BorderThickness = new Thickness(1),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        card.SetResourceReference(Border.BackgroundProperty, "Brush.InputBg");
+        card.SetResourceReference(Border.BorderBrushProperty, "Brush.Border");
+
+        var stack = new StackPanel();
+        var previewHost = new Border
+        {
+            Height = 76,
+            CornerRadius = new CornerRadius(7),
+            ClipToBounds = true
+        };
+        previewHost.SetResourceReference(Border.BackgroundProperty, "Brush.Canvas");
+
+        if (entry.Thumbnail is not null)
+        {
+            previewHost.Child = new System.Windows.Controls.Image
+            {
+                Source = entry.Thumbnail,
+                Stretch = Stretch.UniformToFill
+            };
+        }
+        else
+        {
+            var badge = new TextBlock
+            {
+                Text = entry.Kind,
+                FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent");
+            previewHost.Child = badge;
+        }
+
+        previewHost.MouseLeftButtonDown += (_, _) => _openRecent(entry.FilePath);
+        stack.Children.Add(previewHost);
+
+        var nameText = new TextBlock
+        {
+            Text = Path.GetFileName(entry.FilePath),
+            FontSize = 11,
+            FontWeight = FontWeights.Medium,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            ToolTip = entry.FilePath,
+            Margin = new Thickness(2, 5, 2, 1)
+        };
+        stack.Children.Add(nameText);
+
+        var metaText = new TextBlock
+        {
+            Text = $"{entry.Kind} · {entry.Timestamp:HH:mm:ss}",
+            FontSize = 9.5,
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+            Margin = new Thickness(2, 0, 2, 5)
+        };
+        metaText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+        stack.Children.Add(metaText);
+
+        var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        if (MediaLibraryHelper.IsImageKind(entry.Kind))
+        {
+            actions.Children.Add(MakeMiniAction("Copy", () => _copyRecent(entry.FilePath)));
+            actions.Children.Add(MakeMiniAction("Pin", () => _pinRecent(entry.FilePath)));
+        }
+        else
+        {
+            actions.Children.Add(MakeMiniAction("Open", () => _openRecent(entry.FilePath)));
+        }
+        actions.Children.Add(MakeMiniAction("Delete", () => _deleteRecent(entry.FilePath)));
+        stack.Children.Add(actions);
+
+        card.Child = stack;
+        return card;
     }
 
     private Button MakeMiniAction(string text, Action onClick)
@@ -344,6 +414,369 @@ public partial class MainHubWindow : Window
         return btn;
     }
 
+    // ---- LIBRARY (Async off-UI scan + Virtualized ListBox) ----
+    private async Task RefreshLibraryFromDiskAsync()
+    {
+        string saveFolder = _settings.SaveFolder;
+        var externals = _settings.OpenedExternalFiles.ToList();
+
+        var scanned = await Task.Run(() =>
+        {
+            var map = new Dictionary<string, LibraryItemInfo>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (Directory.Exists(saveFolder))
+                {
+                    foreach (var f in new DirectoryInfo(saveFolder).EnumerateFiles())
+                    {
+                        if (!MediaLibraryHelper.AllSupportedExtensions.Contains(f.Extension)) continue;
+                        map[f.FullName] = new LibraryItemInfo(
+                            f.FullName,
+                            f.Name,
+                            MediaLibraryHelper.NormalizeKind(f.FullName),
+                            f.LastWriteTimeUtc,
+                            f.Length,
+                            true,
+                            false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Library", $"Failed scanning save folder: {ex.Message}");
+            }
+
+            foreach (var extPath in externals)
+            {
+                if (map.ContainsKey(extPath)) continue;
+                bool exists = File.Exists(extPath);
+                long size = 0;
+                DateTime mtime = DateTime.MinValue;
+                if (exists)
+                {
+                    try
+                    {
+                        var fi = new FileInfo(extPath);
+                        size = fi.Length;
+                        mtime = fi.LastWriteTimeUtc;
+                    }
+                    catch { }
+                }
+                map[extPath] = new LibraryItemInfo(
+                    extPath,
+                    Path.GetFileName(extPath),
+                    MediaLibraryHelper.NormalizeKind(extPath),
+                    mtime,
+                    size,
+                    exists,
+                    true);
+            }
+
+            return map.Values.ToList();
+        });
+
+        _libraryItems.Clear();
+        _libraryItems.AddRange(scanned);
+        ApplyLibraryFilter();
+    }
+
+    private void ApplyLibraryFilter()
+    {
+        string query = LibrarySearchBox.Text;
+        if (LibrarySearchPlaceholder is not null)
+            LibrarySearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
+        string sort = (LibrarySortBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Newest";
+        var filtered = MediaLibraryHelper.FilterAndSort(_libraryItems, query, _libraryCategory, sort);
+
+        long totalBytes = filtered.Where(i => i.Exists).Sum(i => i.SizeBytes);
+        LibrarySummaryText.Text = $"{filtered.Count} item{(filtered.Count == 1 ? "" : "s")} · {MediaLibraryHelper.FormatFileSize(totalBytes)}";
+
+        LibraryListBox.Items.Clear();
+        foreach (var item in filtered)
+            LibraryListBox.Items.Add(BuildLibraryRow(item));
+
+        LibraryEmptyState.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HighlightLibraryCategoryChips();
+    }
+
+    private FrameworkElement BuildLibraryRow(LibraryItemInfo item)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var thumbBorder = new Border
+        {
+            Width = 46,
+            Height = 32,
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        thumbBorder.SetResourceReference(Border.BackgroundProperty, "Brush.Canvas");
+        var kindTxt = new TextBlock
+        {
+            Text = item.Kind,
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        kindTxt.SetResourceReference(TextBlock.ForegroundProperty, item.Exists ? "Brush.Accent" : "Brush.Warning");
+        thumbBorder.Child = kindTxt;
+
+        // Decode small thumbnail asynchronously only for existing images
+        if (item.Exists && MediaLibraryHelper.IsImageKind(item.Kind))
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var bi = new BitmapImage();
+                    bi.BeginInit();
+                    bi.DecodePixelWidth = 112;
+                    bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.UriSource = new Uri(item.FilePath);
+                    bi.EndInit();
+                    bi.Freeze();
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        thumbBorder.Child = new System.Windows.Controls.Image { Source = bi, Stretch = Stretch.UniformToFill };
+                    }, DispatcherPriority.Background);
+                }
+                catch { }
+            });
+        }
+        Grid.SetColumn(thumbBorder, 0);
+        grid.Children.Add(thumbBorder);
+
+        var nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        var titleRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = item.FileName,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Medium,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 380,
+            ToolTip = item.FilePath
+        });
+        if (!item.Exists)
+        {
+            var missing = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                Child = new TextBlock { Text = "Missing", FontSize = 9.5, FontWeight = FontWeights.SemiBold }
+            };
+            missing.SetResourceReference(Border.BackgroundProperty, "Brush.WarningTint");
+            ((TextBlock)missing.Child).SetResourceReference(TextBlock.ForegroundProperty, "Brush.Warning");
+            titleRow.Children.Add(missing);
+        }
+        else if (item.IsExternal)
+        {
+            var ext = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                Child = new TextBlock { Text = "External", FontSize = 9.5, FontWeight = FontWeights.Medium }
+            };
+            ext.SetResourceReference(Border.BackgroundProperty, "Brush.InputBg");
+            ((TextBlock)ext.Child).SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+            titleRow.Children.Add(ext);
+        }
+        nameStack.Children.Add(titleRow);
+        var pathHint = new TextBlock
+        {
+            Text = Path.GetDirectoryName(item.FilePath) ?? "",
+            FontSize = 10,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 420
+        };
+        pathHint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+        nameStack.Children.Add(pathHint);
+        Grid.SetColumn(nameStack, 1);
+        grid.Children.Add(nameStack);
+
+        var sizeTxt = new TextBlock
+        {
+            Text = item.Exists ? MediaLibraryHelper.FormatFileSize(item.SizeBytes) : "—",
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        sizeTxt.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextSecondary");
+        Grid.SetColumn(sizeTxt, 2);
+        grid.Children.Add(sizeTxt);
+
+        var dateTxt = new TextBlock
+        {
+            Text = item.LastWriteUtc == DateTime.MinValue ? "—" : item.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        dateTxt.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+        Grid.SetColumn(dateTxt, 3);
+        grid.Children.Add(dateTxt);
+
+        var actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (item.Exists)
+        {
+            actions.Children.Add(MakeMiniAction("Open", () => _openRecent(item.FilePath)));
+            if (MediaLibraryHelper.IsImageKind(item.Kind))
+            {
+                actions.Children.Add(MakeMiniAction("Copy", () => _copyRecent(item.FilePath)));
+                actions.Children.Add(MakeMiniAction("Pin", () => _pinRecent(item.FilePath)));
+            }
+            actions.Children.Add(MakeMiniAction("Reveal", () => RevealInExplorer(item.FilePath)));
+        }
+        actions.Children.Add(MakeMiniAction("Delete", () => _deleteRecent(item.FilePath)));
+        Grid.SetColumn(actions, 4);
+        grid.Children.Add(actions);
+
+        grid.Tag = item.FilePath;
+        return grid;
+    }
+
+    private void RevealInExplorer(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private void OnLibraryFilterChanged(object sender, EventArgs e)
+    {
+        if (_loadingUi || LibraryListBox is null) return;
+        ApplyLibraryFilter();
+    }
+
+    private void OnLibraryCategoryClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string cat) return;
+        _libraryCategory = cat;
+        ApplyLibraryFilter();
+    }
+
+    private void HighlightLibraryCategoryChips()
+    {
+        if (LibraryFilterPanel is null) return;
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var surface = (System.Windows.Media.Brush)FindResource("Brush.Surface");
+        var border = (System.Windows.Media.Brush)FindResource("Brush.Border");
+        var textPri = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+
+        foreach (var btn in LibraryFilterPanel.Children.OfType<Button>())
+        {
+            bool active = string.Equals(btn.Tag as string, _libraryCategory, StringComparison.OrdinalIgnoreCase);
+            btn.Background = active ? accentTint : surface;
+            btn.BorderBrush = active ? accent : border;
+            btn.Foreground = active ? accent : textPri;
+        }
+    }
+
+    private async void OnRefreshLibraryClick(object sender, RoutedEventArgs e) => await RefreshLibraryFromDiskAsync();
+
+    private void OnLibraryItemDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (LibraryListBox.SelectedItem is FrameworkElement fe && fe.Tag is string path && File.Exists(path))
+            _openRecent(path);
+    }
+
+    // ---- CONTRAST INSPECTOR (Unrounded WCAG 2.1) ----
+    private void UpdateContrastInspector()
+    {
+        if (ContrastFgBox is null || ContrastBgBox is null || ContrastFgSwatch is null || ContrastBgSwatch is null ||
+            ContrastPreviewCard is null || ContrastSampleLarge is null || ContrastSampleBody is null ||
+            ContrastRatioBig is null || ContrastErrorHint is null ||
+            BadgeAaNormal is null || BadgeAaaNormal is null || BadgeAaLarge is null || BadgeAaaLarge is null)
+            return;
+        string fgRaw = ContrastFgBox.Text.Trim();
+        string bgRaw = ContrastBgBox.Text.Trim();
+
+        bool fgOk = ColorPalettePresets.TryParseRgb(fgRaw, out byte fr, out byte fg, out byte fb);
+        bool bgOk = ColorPalettePresets.TryParseRgb(bgRaw, out byte br, out byte bg, out byte bb);
+
+        if (!fgOk || !bgOk)
+        {
+            ContrastErrorHint.Text = !fgOk && !bgOk
+                ? "Enter valid 3- or 6-digit hex colours for foreground and background."
+                : (!fgOk ? "Foreground must be a valid hex colour (e.g. #FFFFFF)." : "Background must be a valid hex colour (e.g. #111419).");
+            ContrastErrorHint.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ContrastErrorHint.Visibility = Visibility.Collapsed;
+        var fgCol = System.Windows.Media.Color.FromRgb(fr, fg, fb);
+        var bgCol = System.Windows.Media.Color.FromRgb(br, bg, bb);
+        string fgHex = $"#{fr:X2}{fg:X2}{fb:X2}";
+        string bgHex = $"#{br:X2}{bg:X2}{bb:X2}";
+
+        ContrastFgSwatch.Background = new SolidColorBrush(fgCol);
+        ContrastBgSwatch.Background = new SolidColorBrush(bgCol);
+        ContrastPreviewCard.Background = new SolidColorBrush(bgCol);
+        ContrastSampleLarge.Foreground = new SolidColorBrush(fgCol);
+        ContrastSampleBody.Foreground = new SolidColorBrush(fgCol);
+
+        // Evaluate strictly using unrounded floating-point ratio!
+        double ratio = new ColorInfo(fr, fg, fb).ContrastRatio(new ColorInfo(br, bg, bb));
+        ContrastRatioBig.Text = $"{ratio:F2} : 1";
+
+        SetContrastBadge(BadgeAaNormal, TextAaNormal, ratio >= 4.5);
+        SetContrastBadge(BadgeAaaNormal, TextAaaNormal, ratio >= 7.0);
+        SetContrastBadge(BadgeAaLarge, TextAaLarge, ratio >= 3.0);
+        SetContrastBadge(BadgeAaaLarge, TextAaaLarge, ratio >= 4.5);
+    }
+
+    private void SetContrastBadge(Border badge, TextBlock label, bool pass)
+    {
+        badge.SetResourceReference(Border.BackgroundProperty, pass ? "Brush.SuccessTint" : "Brush.DangerTint");
+        badge.SetResourceReference(Border.BorderBrushProperty, pass ? "Brush.Success" : "Brush.Danger");
+        badge.BorderThickness = new Thickness(1);
+        label.Text = pass ? "PASS" : "FAIL";
+        label.SetResourceReference(TextBlock.ForegroundProperty, pass ? "Brush.Success" : "Brush.Danger");
+    }
+
+    private void OnContrastInputChanged(object sender, TextChangedEventArgs e) => UpdateContrastInspector();
+
+    private void OnSwapContrastColorsClick(object sender, RoutedEventArgs e)
+    {
+        string tmp = ContrastFgBox.Text;
+        ContrastFgBox.Text = ContrastBgBox.Text;
+        ContrastBgBox.Text = tmp;
+    }
+
+    private void OnCopyContrastFgClick(object sender, RoutedEventArgs e)
+    {
+        if (ColorPalettePresets.TryParseRgb(ContrastFgBox.Text, out byte r, out byte g, out byte b))
+        {
+            System.Windows.Clipboard.SetText($"#{r:X2}{g:X2}{b:X2}");
+            SetStatus($"Copied foreground #{r:X2}{g:X2}{b:X2}");
+        }
+    }
+
+    private void OnCopyContrastBgClick(object sender, RoutedEventArgs e)
+    {
+        if (ColorPalettePresets.TryParseRgb(ContrastBgBox.Text, out byte r, out byte g, out byte b))
+        {
+            System.Windows.Clipboard.SetText($"#{r:X2}{g:X2}{b:X2}");
+            SetStatus($"Copied background #{r:X2}{g:X2}{b:X2}");
+        }
+    }
+
+    // ---- SHORTCUT CONFLICT DETECTION ----
     private void BuildHotkeyInputs()
     {
         HotkeysGrid.Children.Clear();
@@ -358,7 +791,7 @@ public partial class MainHubWindow : Window
             var lblBlock = new TextBlock
             {
                 Text = label,
-                FontSize = 13.5,
+                FontSize = 13,
                 VerticalAlignment = VerticalAlignment.Center
             };
             lblBlock.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
@@ -369,11 +802,11 @@ public partial class MainHubWindow : Window
                 Style = (Style)FindResource("StudioTextBox"),
                 IsReadOnly = true,
                 FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                FontSize = 12.5,
-                Padding = new Thickness(8, 6, 8, 6),
+                FontSize = 12,
+                Padding = new Thickness(8, 5, 8, 5),
                 TextAlignment = TextAlignment.Center,
                 Tag = key,
-                ToolTip = "Click and press a modifier + key combination (e.g. Ctrl+Shift+S)"
+                ToolTip = "Click and press a modifier + key combination (e.g. Ctrl+Alt+Shift+S)"
             };
             box.PreviewKeyDown += OnHotkeyBoxKeyDown;
             Grid.SetColumn(box, 1);
@@ -381,6 +814,35 @@ public partial class MainHubWindow : Window
 
             _hotkeyBoxes[key] = box;
             HotkeysGrid.Children.Add(row);
+        }
+    }
+
+    private void UpdateShortcutConflictUi()
+    {
+        var current = _hotkeyBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text.Trim(), StringComparer.OrdinalIgnoreCase);
+        var dupes = DisplayTopology.FindHotkeyConflicts(current);
+        var dupeActions = dupes.SelectMany(d => d.Actions).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (key, box) in _hotkeyBoxes)
+        {
+            bool clash = dupeActions.Contains(key) || _blockedHotkeyActions.Contains(key);
+            box.SetResourceReference(BorderBrushProperty, clash ? "Brush.Warning" : "Brush.Border");
+        }
+
+        var msgs = new List<string>();
+        foreach (var (chord, actions) in dupes)
+            msgs.Add($"Duplicate \"{chord}\" assigned to {string.Join(", ", actions)}.");
+        if (_blockedHotkeyActions.Count > 0)
+            msgs.Add($"In use by another app or Windows: {string.Join(", ", _blockedHotkeyActions)}.");
+
+        if (msgs.Count > 0)
+        {
+            ShortcutConflictText.Text = string.Join(" ", msgs);
+            ShortcutConflictBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ShortcutConflictBanner.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -396,6 +858,7 @@ public partial class MainHubWindow : Window
         if (key == Key.Back || key == Key.Delete)
         {
             box.Text = string.Empty;
+            UpdateShortcutConflictUi();
             return;
         }
 
@@ -410,14 +873,63 @@ public partial class MainHubWindow : Window
 
         parts.Add(key == Key.Snapshot ? "PrtSc" : key.ToString().ToUpperInvariant());
         box.Text = string.Join("+", parts);
+        UpdateShortcutConflictUi();
     }
 
+    // ---- STORAGE VALIDATION ----
+    private void UpdateStorageValidation()
+    {
+        if (SaveFolderBox is null || StorageStatusText is null || FilePrefixBox is null || FileNamePreviewText is null) return;
+        bool ok = DisplayTopology.ValidateSaveFolder(SaveFolderBox.Text, out string? err, out long? freeBytes);
+        if (!ok)
+        {
+            StorageStatusText.Text = $"Invalid folder: {err}";
+            StorageStatusText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Danger");
+        }
+        else
+        {
+            string space = freeBytes.HasValue ? $" · {MediaLibraryHelper.FormatFileSize(freeBytes.Value)} free" : "";
+            StorageStatusText.Text = $"Path valid{space}";
+            StorageStatusText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextMuted");
+        }
+
+        if (FileNamePreviewText is not null && FilePrefixBox is not null)
+        {
+            string prefix = AppSettings.SanitizeFileNamePrefix(FilePrefixBox.Text);
+            FileNamePreviewText.Text = $"{prefix}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.{_settings.DefaultImageExtension}";
+        }
+    }
+
+    private void OnStorageFieldChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        UpdateStorageValidation();
+    }
+
+    private void OnResetFolderClick(object sender, RoutedEventArgs e)
+    {
+        SaveFolderBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ShotSense");
+        UpdateStorageValidation();
+    }
+
+    // ---- ACCESSIBILITY SUMMARY ----
+    private void UpdateAccessibilitySummary()
+    {
+        if (A11yStatusText is null) return;
+        string hc = SystemParameters.HighContrast ? "Active (solid SystemColors override)" : "Off";
+        string osAnim = SystemParameters.ClientAreaAnimation ? "Enabled" : "Disabled";
+        string effective = MotionPolicy.ShouldReduceMotion ? "Reduced motion active" : "Full spring motion active";
+        A11yStatusText.Text = $"Windows High Contrast: {hc} · OS animations: {osAnim} · ShotSense motion: {effective}.";
+    }
+
+    // ---- SETTINGS LOAD / SAVE ----
     private void LoadSettingsUi()
     {
         _loadingUi = true;
         try
         {
             SaveFolderBox.Text = _settings.SaveFolder;
+            FilePrefixBox.Text = _settings.FileNamePrefix;
             ChkFloatingToolbar.IsChecked = _settings.ShowFloatingToolbar;
             ChkQuickBubble.IsChecked = _settings.ShowFloatingQuickBubble;
             ChkCopyAutoSave.IsChecked = _settings.CopyAutoSaves;
@@ -458,7 +970,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.1.0"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.2.0"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -470,6 +982,7 @@ public partial class MainHubWindow : Window
 
             foreach (var (key, box) in _hotkeyBoxes)
                 box.Text = _settings.GetHotkey(key);
+            UpdateShortcutConflictUi();
         }
         finally
         {
@@ -515,7 +1028,7 @@ public partial class MainHubWindow : Window
         }
         var g = QualityProfiles.GetGlobal(active);
         GlobalQualityDesc.Text = string.Equals(active, QualityProfiles.CustomGlobalId, StringComparison.OrdinalIgnoreCase)
-            ? "Custom per-feature settings active. Native 1:1 preserves exact monitor pixels; H.264 MP4, 8-bit GIF89a, and JPEG remain inherently lossy."
+            ? "Custom per-feature settings active. Native 1:1 preserves exact monitor pixels; H.264 MP4, 8-bit GIF89a, and JPEG remain lossy."
             : $"{g.Description} H.264 MP4, 8-bit GIF89a, and JPEG are inherently lossy formats.";
     }
 
@@ -557,10 +1070,7 @@ public partial class MainHubWindow : Window
         SettingsSavedLabel.Text = $"Capture resolution set to {profile.ShortLabel}";
     }
 
-    private void OnSetAllQualityMaxClick(object sender, RoutedEventArgs e)
-    {
-        OnGlobalQualityPillClick(BtnQualityMax, e);
-    }
+    private void OnSetAllQualityMaxClick(object sender, RoutedEventArgs e) => OnGlobalQualityPillClick(BtnQualityMax, e);
 
     private static void SelectComboText(ComboBox box, string value)
     {
@@ -568,6 +1078,7 @@ public partial class MainHubWindow : Window
         box.SelectedItem = match ?? box.Items.OfType<ComboBoxItem>().FirstOrDefault();
     }
 
+    // ---- PALETTE & CUSTOM COLOURS ----
     private void BuildPaletteSwatchesStrip()
     {
         PaletteSwatchesStrip.Children.Clear();
@@ -589,7 +1100,7 @@ public partial class MainHubWindow : Window
             sp.Children.Add(new TextBlock
             {
                 Text = preset.DisplayName.Replace(" (Default)", ""),
-                FontSize = 12.5,
+                FontSize = 12,
                 Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -629,25 +1140,20 @@ public partial class MainHubWindow : Window
 
         foreach (var (role, label) in roles)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 14, 10) };
+            var row = new Grid { Margin = new Thickness(0, 0, 14, 9) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(106) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
 
-            var colorLbl = new TextBlock
-            {
-                Text = label,
-                FontSize = 13.5,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var colorLbl = new TextBlock { Text = label, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
             colorLbl.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextPrimary");
             row.Children.Add(colorLbl);
 
             var swatch = new Border
             {
-                Width = 28,
-                Height = 28,
-                CornerRadius = new CornerRadius(9),
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(1),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -662,12 +1168,12 @@ public partial class MainHubWindow : Window
             {
                 Style = (Style)FindResource("StudioTextBox"),
                 FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
-                FontSize = 12.5,
-                Padding = new Thickness(8, 5, 8, 5),
+                FontSize = 12,
+                Padding = new Thickness(7, 4, 7, 4),
                 TextAlignment = TextAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Tag = role,
-                ToolTip = $"Enter hex colour (e.g. #14B8A6) for {label}"
+                ToolTip = $"Enter hex colour for {label}"
             };
             hexBox.TextChanged += OnCustomColorHexChanged;
             hexBox.LostFocus += OnCustomColorHexCommit;
@@ -706,8 +1212,10 @@ public partial class MainHubWindow : Window
             double textContrast = ColorPalettePresets.ContrastRatio(effective.TextPrimary, effective.Window);
             string accText = ColorPalettePresets.PickReadableTextOn(effective.Accent);
             double accContrast = ColorPalettePresets.ContrastRatio(accText, effective.Accent);
-            PaletteContrastHint.Text = $"Readability check · Text/Window {textContrast:F1}:1 · Button text/Accent {accContrast:F1}:1" +
-                                       (textContrast < 4.5 ? " (low text contrast — consider adjusting)" : " (WCAG AA+ clear)");
+            bool warn = textContrast < 4.5 || accContrast < 4.5;
+            PaletteContrastHint.Text = $"Readability check · Text/Window {textContrast:F2}:1 · Button text/Accent {accContrast:F2}:1" +
+                                       (warn ? " — WARNING: below WCAG AA (4.5:1)" : " · WCAG AA clear");
+            PaletteContrastHint.SetResourceReference(TextBlock.ForegroundProperty, warn ? "Brush.Warning" : "Brush.TextMuted");
         }
         finally
         {
@@ -770,7 +1278,6 @@ public partial class MainHubWindow : Window
         }
         else
         {
-            // Cleanly roll back live preview on Cancel / X / Escape / Alt+F4 so preset never flips to Custom!
             _settings.ColorPalettePreset = prevPreset;
             _settings.CustomPalette = prevCustom;
             _settings.DefaultAnnotationColor = prevAnnotation;
@@ -786,10 +1293,8 @@ public partial class MainHubWindow : Window
     {
         if (_loadingUi || sender is not TextBox box || box.Tag is not string role) return;
         string txt = box.Text.Trim();
-        // Only auto-apply live while typing once a full 6-digit hex is entered
         if ((txt.Length != 6 && txt.Length != 7) || !ColorPalettePresets.TryParseRgb(txt, out byte r, out byte g, out byte b))
             return;
-
         ApplyTypedRoleColor(role, $"#{r:X2}{g:X2}{b:X2}");
     }
 
@@ -798,15 +1303,9 @@ public partial class MainHubWindow : Window
         if (_loadingUi || sender is not TextBox box || box.Tag is not string role) return;
         string txt = box.Text.Trim();
         if (ColorPalettePresets.TryParseRgb(txt, out byte r, out byte g, out byte b))
-        {
-            string hex = $"#{r:X2}{g:X2}{b:X2}";
-            ApplyTypedRoleColor(role, hex);
-        }
+            ApplyTypedRoleColor(role, $"#{r:X2}{g:X2}{b:X2}");
         else
-        {
-            // Restore valid colour if invalid partial string was left in the box
             RefreshCustomColorEditorValues();
-        }
     }
 
     private void ApplyTypedRoleColor(string role, string hex)
@@ -856,7 +1355,7 @@ public partial class MainHubWindow : Window
         _loadingUi = false;
         ThemeService.Apply(_settings);
         RefreshCustomColorEditorValues();
-        PersistPaletteSettings("Custom palette ready — tweak any colour");
+        PersistPaletteSettings("Custom palette ready");
     }
 
     private void OnResetPaletteClick(object sender, RoutedEventArgs e)
@@ -873,83 +1372,6 @@ public partial class MainHubWindow : Window
         PersistPaletteSettings("Reset to Midnight Teal");
     }
 
-    private void StartHeroPrismAnimation()
-    {
-        if (MotionPolicy.ShouldReduceMotion)
-        {
-            HeroPrismRotateY.BeginAnimation(AxisAngleRotation3D.AngleProperty, null);
-            HeroPrismRotateX.BeginAnimation(AxisAngleRotation3D.AngleProperty, null);
-            HeroPrismRotateY.Angle = 32;
-            HeroPrismRotateX.Angle = 18;
-            return;
-        }
-
-        var rotY = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(14)) { RepeatBehavior = RepeatBehavior.Forever };
-        var rotX = new DoubleAnimation(14, 28, TimeSpan.FromSeconds(4.5)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-        HeroPrismRotateY.BeginAnimation(AxisAngleRotation3D.AngleProperty, rotY);
-        HeroPrismRotateX.BeginAnimation(AxisAngleRotation3D.AngleProperty, rotX);
-    }
-
-    private void Attach3DTileTilt(Button tile)
-    {
-        var scale = new ScaleTransform(1, 1);
-        var skew = new SkewTransform(0, 0);
-        var shift = new TranslateTransform(0, 0);
-        var tg = new TransformGroup();
-        tg.Children.Add(scale);
-        tg.Children.Add(skew);
-        tg.Children.Add(shift);
-        tile.RenderTransform = tg;
-        tile.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-
-        tile.MouseMove += (_, e) =>
-        {
-            if (MotionPolicy.ShouldReduceMotion) return;
-            var pos = e.GetPosition(tile);
-            double nx = (pos.X / Math.Max(1, tile.ActualWidth)) * 2.0 - 1.0;  // -1..1
-            double ny = (pos.Y / Math.Max(1, tile.ActualHeight)) * 2.0 - 1.0; // -1..1
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.032, TimeSpan.FromMilliseconds(140)));
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.032, TimeSpan.FromMilliseconds(140)));
-            skew.BeginAnimation(SkewTransform.AngleXProperty, new DoubleAnimation(-ny * 2.4, TimeSpan.FromMilliseconds(140)));
-            skew.BeginAnimation(SkewTransform.AngleYProperty, new DoubleAnimation(nx * 2.0, TimeSpan.FromMilliseconds(140)));
-            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-2.5, TimeSpan.FromMilliseconds(140)));
-        };
-        tile.MouseLeave += (_, _) =>
-        {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            skew.BeginAnimation(SkewTransform.AngleXProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            skew.BeginAnimation(SkewTransform.AngleYProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-        };
-    }
-
-    private void PlayCaptureCascade()
-    {
-        if (MotionPolicy.ShouldReduceMotion) return;
-        var tiles = GetLauncherTiles();
-        for (int i = 0; i < tiles.Length; i++)
-        {
-            var tile = tiles[i];
-            var delay = TimeSpan.FromMilliseconds(28 * i);
-            tile.Opacity = 0;
-            tile.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240))
-            {
-                BeginTime = delay,
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
-            if (tile.RenderTransform is TransformGroup tg && tg.Children.Count > 2 && tg.Children[2] is TranslateTransform tt)
-            {
-                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(280))
-                {
-                    BeginTime = delay,
-                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
-                });
-            }
-        }
-    }
-
     private void HighlightThemeModeButtons()
     {
         if (BtnThemeSystem is null || BtnThemeLight is null || BtnThemeDark is null) return;
@@ -964,7 +1386,7 @@ public partial class MainHubWindow : Window
             bool active = string.Equals(btn.Tag as string, _pendingThemeMode, StringComparison.OrdinalIgnoreCase);
             btn.Background = active ? accentTint : surface;
             btn.BorderBrush = active ? accent : border;
-            btn.BorderThickness = new Thickness(active ? 2 : 1);
+            btn.BorderThickness = new Thickness(active ? 1.5 : 1);
             if (btn.Content is StackPanel sp)
             {
                 foreach (var tb in sp.Children.OfType<TextBlock>())
@@ -981,7 +1403,7 @@ public partial class MainHubWindow : Window
         {
             bool active = string.Equals(btn.Tag as string, _settings.ColorPalettePreset, StringComparison.OrdinalIgnoreCase);
             btn.BorderBrush = active ? accent : border;
-            btn.BorderThickness = new Thickness(active ? 2 : 1);
+            btn.BorderThickness = new Thickness(active ? 1.5 : 1);
         }
     }
 
@@ -993,11 +1415,7 @@ public partial class MainHubWindow : Window
         ApplyThemeSelection(mode);
     }
 
-    private void OnApplyThemeClick(object sender, RoutedEventArgs e)
-    {
-        ApplyThemeSelection(_pendingThemeMode);
-        SpringAnimator.Shared.SpringPopIn(BtnApplyTheme, 0.9, 0, 0, SpringConfig.Snappy);
-    }
+    private void OnApplyThemeClick(object sender, RoutedEventArgs e) => ApplyThemeSelection(_pendingThemeMode);
 
     private void ApplyThemeSelection(string mode)
     {
@@ -1009,8 +1427,6 @@ public partial class MainHubWindow : Window
                 : ThemeService.SystemPrefersDark;
 
         string note = $"Applied {mode} theme";
-        // Crucial fix: when user is in "Custom" mode and switches Light <-> Dark polarity,
-        // transpose neutral surfaces/text to the requested polarity while KEEPING their chosen Accent colour!
         if (string.Equals(_settings.ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
         {
             bool customIsDark = ColorPalettePresets.IsDarkColor(_settings.CustomPalette.Window);
@@ -1034,62 +1450,83 @@ public partial class MainHubWindow : Window
         PersistPaletteSettings(note);
     }
 
-    private void OnAppearancePreviewChanged(object sender, SelectionChangedEventArgs e) { }
-
-    private void HighlightActiveTab(bool isCapture)
+    // ---- 5-DESTINATION NAVIGATION ----
+    private void SwitchDestination(string destination)
     {
-        CaptureTabView.Visibility = isCapture ? Visibility.Visible : Visibility.Collapsed;
-        SettingsTabView.Visibility = isCapture ? Visibility.Collapsed : Visibility.Visible;
+        _activeNav = destination;
+        HomeView.Visibility = destination == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        StudioView.Visibility = destination == "Studio" ? Visibility.Visible : Visibility.Collapsed;
+        LibraryView.Visibility = destination == "Library" ? Visibility.Visible : Visibility.Collapsed;
+        ToolsView.Visibility = destination == "Tools" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsOuterView.Visibility = destination == "Settings" ? Visibility.Visible : Visibility.Collapsed;
 
-        double targetX = isCapture ? 0 : 78;
-        TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        // Set directly when reducing motion or switching to settings from tests; otherwise use our SpringAnimator directly on X (never leaves a stale WPF clock).
-        double fromX = TabIndicatorTransform.X;
+        int idx = Array.IndexOf(NavOrder, destination);
+        if (idx < 0) idx = 0;
+        double targetX = idx * 74.0;
+        double fromX = TabIndicator.Margin.Left;
         if (MotionPolicy.ShouldReduceMotion || Math.Abs(fromX - targetX) < 0.5)
-        {
-            TabIndicatorTransform.X = targetX;
-        }
+            TabIndicator.Margin = new Thickness(targetX, 0, 0, 0);
         else
-        {
-            SpringAnimator.Shared.Animate(
-                fromX,
-                targetX,
-                x => TabIndicatorTransform.X = x,
-                SpringConfig.Snappy);
-        }
+            SpringAnimator.Shared.Animate(fromX, targetX, x => TabIndicator.Margin = new Thickness(x, 0, 0, 0), SpringConfig.Snappy);
 
-        var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
-        var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+        RefreshTabTextColors();
 
-        TabCaptureBtn.Background = System.Windows.Media.Brushes.Transparent;
-        TabSettingsBtn.Background = System.Windows.Media.Brushes.Transparent;
-        if (TabCaptureBtn.Content is TextBlock cTb) cTb.Foreground = isCapture ? onAccent : primary;
-        if (TabSettingsBtn.Content is TextBlock sTb) sTb.Foreground = !isCapture ? onAccent : primary;
-
-        if (isCapture) PlayCaptureCascade();
-        else
+        if (destination == "Library")
+            _ = RefreshLibraryFromDiskAsync();
+        else if (destination == "Tools")
+            UpdateContrastInspector();
+        else if (destination == "Settings")
         {
             HighlightThemeModeButtons();
             HighlightActivePaletteChip();
             RefreshCustomColorEditorValues();
+            UpdateStorageValidation();
+            UpdateShortcutConflictUi();
+            UpdateAccessibilitySummary();
         }
-        RefreshTabTextColors();
     }
 
     private void RefreshTabTextColors()
     {
-        bool isCapture = CaptureTabView.Visibility == Visibility.Visible;
         var onAccent = (System.Windows.Media.Brush)FindResource("Brush.TextOnAccent");
         var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
-        TabCaptureBtn.Background = System.Windows.Media.Brushes.Transparent;
-        TabSettingsBtn.Background = System.Windows.Media.Brushes.Transparent;
-        if (TabCaptureBtn.Content is TextBlock cTb) cTb.Foreground = isCapture ? onAccent : primary;
-        if (TabSettingsBtn.Content is TextBlock sTb) sTb.Foreground = !isCapture ? onAccent : primary;
+        var map = new (Button Btn, string Tag)[]
+        {
+            (TabHomeBtn, "Home"),
+            (TabStudioBtn, "Studio"),
+            (TabLibraryBtn, "Library"),
+            (TabToolsBtn, "Tools"),
+            (TabSettingsBtn, "Settings")
+        };
+
+        foreach (var (btn, tag) in map)
+        {
+            bool active = string.Equals(_activeNav, tag, StringComparison.OrdinalIgnoreCase);
+            if (btn.Content is TextBlock tb)
+            {
+                tb.Foreground = active ? onAccent : primary;
+                tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+            }
+        }
     }
 
-    private void OnShowCaptureTab(object sender, RoutedEventArgs e) => HighlightActiveTab(true);
-    private void OnShowSettingsTab(object sender, RoutedEventArgs e) => HighlightActiveTab(false);
+    private void OnNavTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string dest)
+            SwitchDestination(dest);
+    }
 
+    private void OnSettingsNavClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string sectionName) return;
+        if (FindName(sectionName) is FrameworkElement target)
+            target.BringIntoView();
+    }
+
+    private void OnGoLibraryClick(object sender, RoutedEventArgs e) => SwitchDestination("Library");
+    private void OnGoToolsClick(object sender, RoutedEventArgs e) => SwitchDestination("Tools");
+
+    // ---- LAUNCHER ACTIONS ----
     private void OnRegionClick(object sender, RoutedEventArgs e) => _triggerCapture(CaptureMode.Region);
     private void OnWindowClick(object sender, RoutedEventArgs e) => _triggerCapture(CaptureMode.Window);
     private void OnFullscreenClick(object sender, RoutedEventArgs e) => _triggerFullscreen();
@@ -1100,7 +1537,56 @@ public partial class MainHubWindow : Window
     private void OnRulerClick(object sender, RoutedEventArgs e) => _triggerRuler();
     private void OnPickerClick(object sender, RoutedEventArgs e) => _triggerPicker();
     private void OnOpenFileClick(object sender, RoutedEventArgs e) => _onOpenFile();
+    private void OnRestoreLastCaptureClick(object sender, RoutedEventArgs e) => _restoreLastCapture();
     private void OnSummonQuickMenuClick(object sender, RoutedEventArgs e) => _onSummonQuickMenu();
+
+    private void OnPinFromFileClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose an Image to Pin Above Windows",
+            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.ico"
+        };
+        if (dlg.ShowDialog(this) == true)
+            _pinRecent(dlg.FileName);
+    }
+
+    private void OnOcrFromFileClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose an Image for Offline OCR",
+            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp"
+        };
+        if (dlg.ShowDialog(this) == true)
+            _ = RunOcrOnFileAsync(dlg.FileName);
+    }
+
+    private async Task RunOcrOnFileAsync(string path)
+    {
+        try
+        {
+            var bmp = FrameBitmapBridge.LoadImagePreservingFidelity(path);
+            if (bmp is null)
+            {
+                ShotSenseDialog.Show(this, "Could not open image", $"Unable to decode {Path.GetFileName(path)}.", ShotSenseDialogTone.Warning);
+                return;
+            }
+            var frame = FrameBitmapBridge.FromBitmapSource(bmp);
+            var res = await OcrService.RecognizeAsync(frame, _settings.PreferredOcrLanguage, _settings.ActiveOcrProfile.Mode);
+            var win = new OcrResultWindow(frame, res, _settings, f =>
+            {
+                var ed = new AnnotationEditorWindow(f, null, _settings, ext => _settings.NextOutputPath("Shot", ext), (b, t) => _pinRecent(path), null, _onOpenFilePath);
+                ed.Show();
+            });
+            win.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("OCR", "Failed running OCR on image file", ex);
+            ShotSenseDialog.Show(this, "OCR failed", ex.Message, ShotSenseDialogTone.Warning);
+        }
+    }
 
     private void OnQuickBubbleToggled(object sender, RoutedEventArgs e)
     {
@@ -1116,6 +1602,7 @@ public partial class MainHubWindow : Window
         if (_hotkeyBoxes.TryGetValue("QuickMenu", out var box))
             box.Text = chord;
         QuickMenuChordBadge.Text = $"Active: {chord}";
+        UpdateShortcutConflictUi();
         _onSettingsSaved();
         SettingsSavedLabel.Text = $"Quick Menu shortcut set to {chord}";
     }
@@ -1126,6 +1613,25 @@ public partial class MainHubWindow : Window
         {
             e.Handled = true;
             _onOpenFile();
+            return;
+        }
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            string? target = key switch
+            {
+                Key.D1 => "Home",
+                Key.D2 => "Studio",
+                Key.D3 => "Library",
+                Key.D4 => "Tools",
+                Key.D5 => "Settings",
+                _ => null
+            };
+            if (target is not null)
+            {
+                SwitchDestination(target);
+                e.Handled = true;
+            }
         }
     }
 
@@ -1143,10 +1649,7 @@ public partial class MainHubWindow : Window
         e.Handled = true;
     }
 
-    private void OnWindowDragLeave(object sender, System.Windows.DragEventArgs e)
-    {
-        DropOverlay.Visibility = Visibility.Collapsed;
-    }
+    private void OnWindowDragLeave(object sender, System.Windows.DragEventArgs e) => DropOverlay.Visibility = Visibility.Collapsed;
 
     private void OnWindowDrop(object sender, System.Windows.DragEventArgs e)
     {
@@ -1165,6 +1668,12 @@ public partial class MainHubWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
     }
 
+    private void OnOpenLogsClick(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(AppLogger.DefaultLogDirectory);
+        Process.Start(new ProcessStartInfo("explorer.exe", AppLogger.DefaultLogDirectory) { UseShellExecute = true });
+    }
+
     private void OnBrowseFolderClick(object sender, RoutedEventArgs e)
     {
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
@@ -1173,7 +1682,10 @@ public partial class MainHubWindow : Window
             Description = "Choose where ShotSense saves screenshots, GIFs, and recordings"
         };
         if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        {
             SaveFolderBox.Text = dlg.SelectedPath;
+            UpdateStorageValidation();
+        }
     }
 
     private void OnResetHotkeysClick(object sender, RoutedEventArgs e)
@@ -1181,6 +1693,7 @@ public partial class MainHubWindow : Window
         _settings.Hotkeys = AppSettings.CreateDefaultHotkeys();
         foreach (var (key, box) in _hotkeyBoxes)
             box.Text = _settings.GetHotkey(key);
+        UpdateShortcutConflictUi();
         SettingsSavedLabel.Text = "Shortcuts reset — click Save preferences to apply.";
     }
 
@@ -1207,8 +1720,13 @@ public partial class MainHubWindow : Window
 
     private void OnSaveSettingsClick(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(SaveFolderBox.Text))
-            _settings.SaveFolder = SaveFolderBox.Text.Trim();
+        if (!DisplayTopology.ValidateSaveFolder(SaveFolderBox.Text, out string? folderErr, out _))
+        {
+            ShotSenseDialog.Show(this, "Invalid save folder", folderErr ?? "Please pick a valid directory.", ShotSenseDialogTone.Warning);
+            return;
+        }
+        _settings.SaveFolder = SaveFolderBox.Text.Trim();
+        _settings.FileNamePrefix = AppSettings.SanitizeFileNamePrefix(FilePrefixBox.Text);
 
         _transparencySaveTimer.Stop();
         _settings.GlassTransparencyPercent = Math.Clamp((int)Math.Round(GlassTransparencySlider.Value), 0, 100);
@@ -1230,13 +1748,11 @@ public partial class MainHubWindow : Window
         _settings.MotionMode = (MotionModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Auto";
         _settings.PreferredOcrLanguage = (OcrLangBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
 
-        // Apply per-feature quality profiles cleanly
         _settings.CaptureResolutionPreset = QualityProfiles.GetResolution((ResolutionQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
         var imgProfile = QualityProfiles.GetImage((ImageQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
         _settings.ImageQualityPreset = imgProfile.Id;
         _settings.DefaultImageFormat = imgProfile.Format;
         _settings.JpegQuality = imgProfile.JpegQuality;
-
         _settings.CaptureSourcePreset = QualityProfiles.GetCapture((CaptureQualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString()).Id;
 
         var mp4Profile = QualityProfiles.GetMp4((Mp4QualityBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
@@ -1283,6 +1799,8 @@ public partial class MainHubWindow : Window
         ThemeService.Apply(_settings);
         _onSettingsSaved();
         UpdateHeaderSubtitle();
+        UpdateShortcutConflictUi();
+        UpdateStorageValidation();
         SettingsSavedLabel.Text = "Saved";
         SetStatus("Preferences saved & hotkeys updated.");
     }
@@ -1310,13 +1828,9 @@ public partial class MainHubWindow : Window
         {
             var res = await _checkForUpdates();
             if (res.ErrorMessage is not null)
-            {
                 UpdateStatusText.Text = $"Check failed: {res.ErrorMessage}";
-            }
-            else if (res.UpdateAvailable && res.LatestRelease is { } rel)
-            {
+            else if (res.UpdateAvailable && res.LatestRelease is not null)
                 NotifyUpdateAvailable(res);
-            }
             else
             {
                 UpdateStatusText.Text = $"You're up to date (v{res.CurrentVersion}).";
@@ -1351,6 +1865,7 @@ public partial class MainHubWindow : Window
         }
         catch (Exception ex)
         {
+            AppLogger.Error("Updater", "Update download/install failed", ex);
             UpdateStatusText.Text = $"Update failed: {ex.Message}";
             BtnBannerUpdate.IsEnabled = true;
             BtnInstallUpdate.IsEnabled = true;
@@ -1359,8 +1874,15 @@ public partial class MainHubWindow : Window
         }
     }
 
-    private void OnTitleBarDrag(object sender, MouseButtonEventArgs e) => DragMove();
+    private void OnTitleBarDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2) OnMaximizeClick(sender, e);
+        else DragMove();
+    }
+
     private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void OnMaximizeClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {

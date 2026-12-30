@@ -16,7 +16,11 @@ public partial class ColorPickerWindow : Window
     private readonly CaptureFrame _frame;
     private readonly Win32Native.RECT _bounds;
     private readonly Action<string> _onColorPicked;
-    private readonly IReadOnlyList<string> _recentColors;
+    private readonly Action<string>? _onRemoveRecent;
+    private readonly Action? _onClearRecent;
+    private readonly Action<string>? _onFormatChanged;
+    private readonly List<string> _recentColors;
+    private string _copyFormat;
 
     private const int Radius = 7;
     private const int Patch = Radius * 2 + 1;
@@ -34,16 +38,25 @@ public partial class ColorPickerWindow : Window
         CaptureFrame frame,
         Win32Native.RECT bounds,
         IReadOnlyList<string> recentColors,
-        Action<string> onColorPicked)
+        Action<string> onColorPicked,
+        string initialCopyFormat = "HEX",
+        Action<string>? onRemoveRecent = null,
+        Action? onClearRecent = null,
+        Action<string>? onFormatChanged = null)
     {
         InitializeComponent();
         _frame = frame;
         _bounds = bounds;
-        _recentColors = recentColors;
+        _recentColors = recentColors.ToList();
         _onColorPicked = onColorPicked;
+        _onRemoveRecent = onRemoveRecent;
+        _onClearRecent = onClearRecent;
+        _onFormatChanged = onFormatChanged;
+        _copyFormat = string.IsNullOrWhiteSpace(initialCopyFormat) ? "HEX" : initialCopyFormat.ToUpperInvariant();
 
         BackdropImage.Source = FrameBitmapBridge.ToBitmapSource(frame);
         ZoomImage.Source = _zoomBitmap;
+        HighlightCopyFormat();
         BuildRecentSwatches();
 
         Loaded += (_, _) =>
@@ -68,7 +81,8 @@ public partial class ColorPickerWindow : Window
     private void BuildRecentSwatches()
     {
         RecentSwatchesPanel.Children.Clear();
-        foreach (var hex in _recentColors.Take(8))
+        BtnClearHistory.Visibility = _recentColors.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var hex in _recentColors.Take(10))
         {
             var col = FrameBitmapBridge.ParseHexColor(hex, Colors.DodgerBlue);
             var btn = new Button
@@ -77,7 +91,7 @@ public partial class ColorPickerWindow : Window
                 Height = 20,
                 Margin = new Thickness(3, 0, 3, 0),
                 Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = $"Copy {hex}",
+                ToolTip = $"Click to copy {hex} · Right-click to remove",
                 Background = new SolidColorBrush(col),
                 BorderBrush = (System.Windows.Media.Brush)FindResource("Brush.BorderStrong"),
                 BorderThickness = new Thickness(1)
@@ -99,8 +113,45 @@ public partial class ColorPickerWindow : Window
                 DialogResult = true;
                 Close();
             };
+            btn.MouseRightButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                _recentColors.RemoveAll(c => string.Equals(c, hex, StringComparison.OrdinalIgnoreCase));
+                _onRemoveRecent?.Invoke(hex);
+                BuildRecentSwatches();
+            };
             RecentSwatchesPanel.Children.Add(btn);
         }
+    }
+
+    private void HighlightCopyFormat()
+    {
+        var accentTint = (System.Windows.Media.Brush)FindResource("Brush.AccentTint");
+        var accent = (System.Windows.Media.Brush)FindResource("Brush.Accent");
+        var primary = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
+        foreach (var btn in CopyFormatStrip.Children.OfType<Button>())
+        {
+            bool active = string.Equals(btn.Tag as string, _copyFormat, StringComparison.OrdinalIgnoreCase);
+            btn.Background = active ? accentTint : System.Windows.Media.Brushes.Transparent;
+            btn.Foreground = active ? accent : primary;
+        }
+    }
+
+    private void OnCopyFormatClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button btn || btn.Tag is not string fmt) return;
+        _copyFormat = fmt;
+        HighlightCopyFormat();
+        _onFormatChanged?.Invoke(fmt);
+    }
+
+    private void OnClearHistoryClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        _recentColors.Clear();
+        _onClearRecent?.Invoke();
+        BuildRecentSwatches();
     }
 
     private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -161,10 +212,19 @@ public partial class ColorPickerWindow : Window
         text.Foreground = (System.Windows.Media.Brush)FindResource(pass ? "Brush.Success" : "Brush.Danger");
     }
 
+    private string FormatCurrentColor() => _copyFormat switch
+    {
+        "RGB" => _current.Rgb,
+        "HSL" => _current.HslString,
+        "HSV" => _current.HsvString,
+        _ => _current.Hex
+    };
+
     private void OnLeftClick(object sender, MouseButtonEventArgs e)
     {
+        if (HintPill.IsMouseOver || HistoryPill.IsMouseOver) return;
         PickedHex = _current.Hex;
-        PickedFormattedColor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? _current.Rgb : _current.Hex;
+        PickedFormattedColor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? _current.Rgb : FormatCurrentColor();
         System.Windows.Clipboard.SetText(PickedFormattedColor);
         _onColorPicked(_current.Hex);
         DialogResult = true;

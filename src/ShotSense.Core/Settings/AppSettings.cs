@@ -15,6 +15,11 @@ public sealed class AppSettings
     public bool CopyAutoSaves { get; set; } = true;
     public bool ShowFloatingToolbar { get; set; } = true;
     public bool ShowFloatingQuickBubble { get; set; } = true;
+    public double? QuickBubbleX { get; set; }
+    public double? QuickBubbleY { get; set; }
+    public string FileNamePrefix { get; set; } = "Shot";
+    public string ColorPickerCopyFormat { get; set; } = "HEX"; // HEX | RGB | HSL | HSV
+    public List<string> OpenedExternalFiles { get; set; } = [];
     public string DefaultImageFormat { get; set; } = "Png"; // Png | Tiff | Bmp (lossless) | Jpeg (lossy)
     public string GlobalQualityProfileId { get; set; } = QualityProfiles.DefaultGlobalId; // MaxFidelity | Balanced | Compact | Custom
     public string ImageQualityPreset { get; set; } = QualityProfiles.DefaultImageId;
@@ -189,6 +194,25 @@ public sealed class AppSettings
         if (!string.Equals(ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
             ColorPalettePreset = ColorPalettePresets.GetPreset(ColorPalettePreset).Id;
         DefaultAnnotationColor = ColorPalettePresets.NormalizeHex(DefaultAnnotationColor, "#14B8A6");
+        ColorPickerCopyFormat = ColorPickerCopyFormat?.ToUpperInvariant() switch
+        {
+            "RGB" => "RGB",
+            "HSL" => "HSL",
+            "HSV" => "HSV",
+            _ => "HEX"
+        };
+        FileNamePrefix = SanitizeFileNamePrefix(FileNamePrefix);
+        OpenedExternalFiles ??= [];
+        RecentColors ??= ["#0F766E", "#14B8A6", "#F43F5E", "#22C55E", "#F59E0B", "#0F172A"];
+    }
+
+    public static string SanitizeFileNamePrefix(string? raw)
+    {
+        string cleaned = (raw ?? string.Empty).Trim();
+        foreach (char c in Path.GetInvalidFileNameChars())
+            cleaned = cleaned.Replace(c.ToString(), string.Empty);
+        cleaned = cleaned.Trim(' ', '.');
+        return string.IsNullOrEmpty(cleaned) ? "Shot" : (cleaned.Length > 32 ? cleaned[..32] : cleaned);
     }
 
     public CustomColorPalette GetActiveColorPalette(bool isDark) =>
@@ -252,15 +276,21 @@ public sealed class AppSettings
     public string NextOutputPath(string prefix, string extension)
     {
         Directory.CreateDirectory(SaveFolder);
+        string effectivePrefix = string.Equals(prefix, "Shot", StringComparison.OrdinalIgnoreCase)
+            ? SanitizeFileNamePrefix(FileNamePrefix)
+            : SanitizeFileNamePrefix(prefix);
         string stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
-        string candidate = Path.Combine(SaveFolder, $"{prefix}_{stamp}.{extension.TrimStart('.')}");
+        string candidate = Path.Combine(SaveFolder, $"{effectivePrefix}_{stamp}.{extension.TrimStart('.')}");
         int suffix = 1;
         while (File.Exists(candidate))
         {
-            candidate = Path.Combine(SaveFolder, $"{prefix}_{stamp}_{suffix++}.{extension.TrimStart('.')}");
+            candidate = Path.Combine(SaveFolder, $"{effectivePrefix}_{stamp}_{suffix++}.{extension.TrimStart('.')}");
         }
         return candidate;
     }
+
+    public string FormatSampleFileName(string? extension = null) =>
+        $"{SanitizeFileNamePrefix(FileNamePrefix)}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.{(extension ?? DefaultImageExtension).TrimStart('.')}";
 
     public void RememberColor(string hex)
     {
@@ -270,5 +300,20 @@ public sealed class AppSettings
         RecentColors.Insert(0, hex);
         if (RecentColors.Count > 12)
             RecentColors.RemoveRange(12, RecentColors.Count - 12);
+    }
+
+    public bool RemoveRecentColor(string hex) =>
+        RecentColors.RemoveAll(c => string.Equals(c, hex, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    public void ClearRecentColors() => RecentColors.Clear();
+
+    public void RememberExternalFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        string full = Path.GetFullPath(filePath);
+        OpenedExternalFiles.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+        OpenedExternalFiles.Insert(0, full);
+        if (OpenedExternalFiles.Count > 40)
+            OpenedExternalFiles.RemoveRange(40, OpenedExternalFiles.Count - 40);
     }
 }

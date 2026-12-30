@@ -58,17 +58,17 @@
                             <TextBlock Text="Pin" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnSaveAsClick" ToolTip="Save file (Ctrl+S)" AutomationProperties.Name="Save screenshot">
+                    <Button x:Name="BtnSave" Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OnSaveAsClick" ToolTip="Save file (Ctrl+S)" AutomationProperties.Name="Save screenshot">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
-                            <TextBlock Text="Save" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SaveGlyph" Text="{StaticResource Glyph.Save}" FontFamily="{StaticResource Font.Icons}" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SaveBtnLabel" Text="Save" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource PrimaryButton}" MinHeight="28" Padding="12,4" Margin="0,0,10,0" Click="OnCopyClick" ToolTip="Copy flattened lossless PNG (Ctrl+C)" AutomationProperties.Name="Copy lossless PNG to clipboard">
+                    <Button x:Name="BtnCopy" Style="{StaticResource PrimaryButton}" MinHeight="28" Padding="12,4" Margin="0,0,10,0" Click="OnCopyClick" ToolTip="Copy flattened lossless PNG (Ctrl+C)" AutomationProperties.Name="Copy lossless PNG to clipboard">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                            <TextBlock x:Name="CopyGlyph" Text="{StaticResource Glyph.Copy}" FontFamily="{StaticResource Font.Icons}" FontSize="12"
                                        Foreground="{DynamicResource Brush.TextOnAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />
-                            <TextBlock Text="Copy" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextOnAccent}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="CopyBtnLabel" Text="Copy" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextOnAccent}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource ChromeButton}" Click="OnMinimizeClick" ToolTip="Minimize">
@@ -104,6 +104,16 @@
                                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
                                 <Canvas x:Name="CanvasHost">
                                     <rendering:AnnotationCanvasControl x:Name="EditorCanvas" />
+                                    <Rectangle x:Name="PendingCropRectVisual" Visibility="Collapsed" IsHitTestVisible="False"
+                                               Stroke="{DynamicResource Brush.Accent}" StrokeThickness="2" StrokeDashArray="5,3"
+                                               Fill="#2614B8A6" />
+                                    <Canvas x:Name="StudioMeasureCanvas" Visibility="Collapsed" Background="Transparent" Cursor="Cross"
+                                            MouseLeftButtonDown="OnStudioMeasureDown" MouseMove="OnStudioMeasureMove" MouseLeftButtonUp="OnStudioMeasureUp">
+                                        <Line x:Name="StudioMeasureLine" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="2" />
+                                        <Border x:Name="StudioMeasureBadge" Visibility="Collapsed" Style="{StaticResource GlassSurface}" CornerRadius="6" Padding="7,2" IsHitTestVisible="False">
+                                            <TextBlock x:Name="StudioMeasureText" FontFamily="{StaticResource Font.Mono}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+                                        </Border>
+                                    </Canvas>
                                 </Canvas>
                             </Border>
                         </Border>
@@ -131,11 +141,25 @@
                             <Button Style="{StaticResource ToolbarIconButton}" Padding="10,0" Tag="Redact" Click="OnDockClick" ToolTip="Redact secrets (D/B/M)">
                                 <TextBlock Text="Redact" FontSize="12" />
                             </Button>
+                            <Button Style="{StaticResource ToolbarIconButton}" Padding="10,0" Tag="Measure" Click="OnDockClick" ToolTip="Measure image pixels (U)">
+                                <TextBlock Text="Measure" FontSize="12" />
+                            </Button>
                             <Button Style="{StaticResource ToolbarIconButton}" Padding="10,0" Tag="OCR" Click="OnDockClick" ToolTip="Extract text offline (O)">
                                 <TextBlock Text="OCR" FontSize="12" />
                             </Button>
                         </StackPanel>
                     </Grid>
+                </Border>
+
+                <!-- Pending Crop Confirm/Cancel Bar -->
+                <Border x:Name="CropConfirmBar" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,16,0,0"
+                        Style="{StaticResource GlassSurface}" CornerRadius="14" Padding="12,6">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="CropDimsText" Text="0 × 0 px" FontFamily="{StaticResource Font.Mono}" FontSize="12"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Style="{StaticResource GhostButton}" Height="26" Padding="10,0" Margin="0,0,6,0" Content="Cancel" Click="OnCancelCropClick" />
+                        <Button Style="{StaticResource PrimaryButton}" MinHeight="26" Padding="12,2" Content="Apply crop" Click="OnConfirmCropClick" />
+                    </StackPanel>
                 </Border>
 
                 <!-- Transient Confirmation Toast Pill -->

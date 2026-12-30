@@ -25,7 +25,12 @@
     <SolidColorBrush x:Key="Brush.TextPrimary" Color="{x:Static SystemColors.WindowTextColor}" />
     <SolidColorBrush x:Key="Brush.TextSecondary" Color="{x:Static SystemColors.WindowTextColor}" />
     <SolidColorBrush x:Key="Brush.TextMuted" Color="{x:Static SystemColors.GrayTextColor}" />
+    <SolidColorBrush x:Key="Brush.TextTertiary" Color="{x:Static SystemColors.GrayTextColor}" />
+    <SolidColorBrush x:Key="Brush.TextDisabled" Color="{x:Static SystemColors.GrayTextColor}" />
     <SolidColorBrush x:Key="Brush.TextOnAccent" Color="{x:Static SystemColors.HighlightTextColor}" />
+    <SolidColorBrush x:Key="Brush.Focus" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.Selection" Color="{x:Static SystemColors.HighlightColor}" />
+    <SolidColorBrush x:Key="Brush.ToolbarBg" Color="{x:Static SystemColors.WindowColor}" />
 
     <SolidColorBrush x:Key="Brush.Accent" Color="{x:Static SystemColors.HighlightColor}" />
     <SolidColorBrush x:Key="Brush.AccentHover" Color="{x:Static SystemColors.HotTrackColor}" />

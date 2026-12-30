@@ -108,4 +108,100 @@ public static class DisplayTopology
         }
         return virtualKey != 0;
     }
+
+    /// <summary>
+    /// Detects duplicate non-empty hotkey chords inside ShotSense settings.
+    /// </summary>
+    public static IReadOnlyList<(string Chord, IReadOnlyList<string> Actions)> FindHotkeyConflicts(
+        IReadOnlyDictionary<string, string> hotkeys)
+    {
+        var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (action, chord) in hotkeys)
+        {
+            string trimmed = (chord ?? string.Empty).Trim();
+            if (trimmed.Length == 0) continue;
+            if (!groups.TryGetValue(trimmed, out var list))
+            {
+                list = [];
+                groups[trimmed] = list;
+            }
+            list.Add(action);
+        }
+
+        return groups
+            .Where(kv => kv.Value.Count > 1)
+            .Select(kv => (kv.Key, (IReadOnlyList<string>)kv.Value))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Clamps a DIP floating bubble position inside the visible work area so it never strands off-screen.
+    /// </summary>
+    public static (double Left, double Top) ClampBubblePosition(
+        double desiredLeft,
+        double desiredTop,
+        double bubbleWidth,
+        double bubbleHeight,
+        double workLeft,
+        double workTop,
+        double workRight,
+        double workBottom,
+        double margin = 6)
+    {
+        double minX = workLeft + margin;
+        double minY = workTop + margin;
+        double maxX = Math.Max(minX, workRight - bubbleWidth - margin);
+        double maxY = Math.Max(minY, workBottom - bubbleHeight - margin);
+        return (Math.Clamp(desiredLeft, minX, maxX), Math.Clamp(desiredTop, minY, maxY));
+    }
+
+    /// <summary>
+    /// Validates that a save folder path is syntactically valid, accessible, and optionally reports free space.
+    /// </summary>
+    public static bool ValidateSaveFolder(string? path, out string? error, out long? freeBytes)
+    {
+        error = null;
+        freeBytes = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            error = "Save folder cannot be empty.";
+            return false;
+        }
+
+        try
+        {
+            string trimmed = path.Trim();
+            if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            {
+                error = "Path contains invalid characters.";
+                return false;
+            }
+
+            string full = Path.GetFullPath(trimmed);
+            string? root = Path.GetPathRoot(full);
+            if (!string.IsNullOrEmpty(root) && !Directory.Exists(root))
+            {
+                error = $"Drive or location \"{root}\" is not available.";
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(root))
+            {
+                try
+                {
+                    var di = new DriveInfo(root);
+                    if (di.IsReady)
+                        freeBytes = di.AvailableFreeSpace;
+                }
+                catch { }
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
 }

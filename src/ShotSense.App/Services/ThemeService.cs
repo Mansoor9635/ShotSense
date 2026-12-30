@@ -167,10 +167,18 @@ public static class ThemeService
         Set("Border", border);
         Set("BorderSubtle", bSubtle);
         Set("BorderStrong", bStrong);
+        var textTertiary = Parse(ColorPalettePresets.BlendHex(p.TextMuted, p.Window, 0.20));
+        var textDisabled = Parse(ColorPalettePresets.BlendHex(p.TextMuted, p.Window, 0.42));
+
         Set("TextPrimary", textPri);
         Set("TextSecondary", textSec);
         Set("TextMuted", textMut);
+        Set("TextTertiary", textTertiary);
+        Set("TextDisabled", textDisabled);
         Set("TextOnAccent", textOnAcc);
+        Set("Focus", accent);
+        Set("Selection", accTint);
+        Set("ToolbarBg", glassTint);
         Set("Accent", accent);
         Set("AccentHover", accHov);
         Set("AccentPressed", accPrs);

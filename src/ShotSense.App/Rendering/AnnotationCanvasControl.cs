@@ -48,6 +48,9 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     public double Thickness { get; set; } = 3.5;
     public double EffectIntensity { get; set; } = 16;
     public double FontSize { get; set; } = 20;
+    public double AnnotationOpacity { get; set; } = 1.0;
+    public bool ShapeFilled { get; set; }
+    public bool TextBold { get; set; } = true;
     public int NextStepNumber { get; set; } = 1;
     public bool ShowOcrOverlay { get; set; }
     public bool ReadOnly { get; set; }
@@ -292,6 +295,9 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             Thickness = ActiveTool == AnnotationTool.Highlighter ? Math.Max(14, Thickness * 4.2) : Thickness,
             EffectIntensity = EffectIntensity,
             FontSize = FontSize,
+            Opacity = AnnotationOpacity,
+            Filled = ShapeFilled,
+            IsBold = TextBold,
             Start = pt,
             End = pt,
             Points = [pt]
@@ -464,6 +470,8 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 Tool = AnnotationTool.Text,
                 StrokeColor = StrokeColor,
                 FontSize = FontSize,
+                Opacity = AnnotationOpacity,
+                IsBold = TextBold,
                 Start = pt,
                 End = pt,
                 Text = text
@@ -556,7 +564,9 @@ public sealed class AnnotationCanvasControl : FrameworkElement
 
     private void RenderItem(DrawingContext dc, AnnotationItem item, bool isDraft)
     {
-        var brush = new SolidColorBrush(item.StrokeColor);
+        byte alpha = (byte)Math.Clamp(Math.Round(item.Opacity * 255.0), 26, 255);
+        var effColor = System.Windows.Media.Color.FromArgb(alpha, item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B);
+        var brush = new SolidColorBrush(effColor);
         var pen = new System.Windows.Media.Pen(brush, item.Thickness)
         {
             StartLineCap = PenLineCap.Round,
@@ -630,12 +640,12 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                         item.Text,
                         CultureInfo.InvariantCulture,
                         System.Windows.FlowDirection.LeftToRight,
-                        new Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                        new Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, item.IsBold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal),
                         item.FontSize,
                         brush,
                         1.0);
                     var pill = new Rect(item.Start.X - 6, item.Start.Y - 3, textFt.Width + 12, textFt.Height + 6);
-                    dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 12, 17, 27)), null, pill, 5, 5);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)Math.Round(190 * item.Opacity), 12, 17, 27)), null, pill, 5, 5);
                     dc.DrawText(textFt, item.Start);
                 }
                 break;

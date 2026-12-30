@@ -22,6 +22,11 @@ public static class MotionPolicy
         }
     }
 
+    public static TimeSpan FastDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(150);
+    public static TimeSpan StandardDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200);
+    public static TimeSpan EnterDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(220);
+    public static TimeSpan ConfirmDuration => ShouldReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(240);
+
     public static void SyncFromSettings(AppSettings settings)
     {
         OverrideMode = settings.MotionMode;

@@ -63,5 +63,20 @@
     <sys:String x:Key="Glyph.OpenFile">&#xE8E5;</sys:String>     <!-- OpenFile -->
     <sys:String x:Key="Glyph.Bolt">&#xE945;</sys:String>         <!-- LightningBolt / Quick Live Menu -->
     <sys:String x:Key="Glyph.Home">&#xE80F;</sys:String>         <!-- Home / Hub -->
+    <sys:String x:Key="Glyph.Studio">&#xE790;</sys:String>       <!-- Color / Studio -->
+    <sys:String x:Key="Glyph.Library">&#xE8F1;</sys:String>      <!-- Library / List -->
+    <sys:String x:Key="Glyph.Tools">&#xE90F;</sys:String>        <!-- Tools / Repair -->
+    <sys:String x:Key="Glyph.Search">&#xE721;</sys:String>       <!-- Search -->
+    <sys:String x:Key="Glyph.Refresh">&#xE72C;</sys:String>      <!-- Refresh -->
+    <sys:String x:Key="Glyph.Contrast">&#xE793;</sys:String>     <!-- Contrast -->
+    <sys:String x:Key="Glyph.Swap">&#xE8AB;</sys:String>         <!-- Swap -->
+    <sys:String x:Key="Glyph.External">&#xE8A7;</sys:String>     <!-- Open external -->
+    <sys:String x:Key="Glyph.Eye">&#xE7B3;</sys:String>          <!-- Preview -->
+    <sys:String x:Key="Glyph.Compact">&#xE921;</sys:String>      <!-- Compact -->
+    <sys:String x:Key="Glyph.Clear">&#xE894;</sys:String>        <!-- Clear -->
+    <sys:String x:Key="Glyph.ErrorCircle">&#xEA39;</sys:String>  <!-- ErrorBadge -->
+    <sys:String x:Key="Glyph.Accessibility">&#xE776;</sys:String><!-- EaseOfAccess -->
+    <sys:String x:Key="Glyph.HardDrive">&#xEDA2;</sys:String>    <!-- Storage -->
+    <sys:String x:Key="Glyph.Sparkle">&#xE734;</sys:String>      <!-- Favorite / Quality -->
 
 </ResourceDictionary>

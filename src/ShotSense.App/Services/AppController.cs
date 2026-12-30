@@ -9,6 +9,7 @@ using Microsoft.Win32;
 using ShotSense.App.Rendering;
 using ShotSense.App.Windows;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Diagnostics;
 using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
@@ -202,7 +203,8 @@ public sealed class AppController : IDisposable
                 }
             },
             ShowHub,
-            anchorScreenPx);
+            anchorScreenPx,
+            ShowHubSettings);
         _quickMenu.Closed += (_, _) => _quickMenu = null;
         _quickMenu.Show();
     }
@@ -231,8 +233,9 @@ public sealed class AppController : IDisposable
     {
         var menu = new System.Windows.Controls.ContextMenu();
         menu.Items.Add(MakeTrayItem("Quick Screen Menu", _settings.GetHotkey("QuickMenu"), () => SummonQuickMenu(null)));
-        menu.Items.Add(MakeTrayItem("Open ShotSense", null, ShowHub));
-        menu.Items.Add(MakeTrayItem("Open Image / File...", "Ctrl+O", OpenExternalFileDialog));
+        menu.Items.Add(MakeTrayItem("Open ShotSense Home", null, ShowHub));
+        menu.Items.Add(MakeTrayItem("Open File...", "Ctrl+O", OpenExternalFileDialog));
+        menu.Items.Add(MakeTrayItem("Settings...", null, ShowHubSettings));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeTrayItem("Region Capture", _settings.GetHotkey("Region"), () => StartOverlayCapture(CaptureMode.Region)));
         menu.Items.Add(MakeTrayItem("Window Capture", _settings.GetHotkey("Window"), () => StartOverlayCapture(CaptureMode.Window)));
@@ -296,6 +299,7 @@ public sealed class AppController : IDisposable
             Win32Native.UnregisterHotKey(hwnd, id);
 
         var conflicts = new List<string>();
+        var blockedKeys = new List<string>();
         foreach (var (id, key) in HotkeyBindings)
         {
             string chord = _settings.GetHotkey(key);
@@ -303,13 +307,18 @@ public sealed class AppController : IDisposable
             if (DisplayTopology.TryParseHotkey(chord, out uint mods, out uint vk))
             {
                 if (!Win32Native.RegisterHotKey(hwnd, id, mods, vk))
+                {
                     conflicts.Add($"{key} ({chord})");
+                    blockedKeys.Add(key);
+                }
             }
         }
 
+        _hub?.ReportHotkeyRegistrationIssues(blockedKeys);
         if (conflicts.Count > 0)
         {
             string msg = $"Shortcut clash: {string.Join(", ", conflicts)}";
+            AppLogger.Warn("Hotkeys", msg);
             _hub?.SetStatus(msg);
             _toasts.Show("Shortcut clash detected", string.Join(", ", conflicts), ToastKind.Warning, durationMs: 4200);
         }
@@ -320,7 +329,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.1.0";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.2.0";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -486,6 +495,8 @@ public sealed class AppController : IDisposable
                 return;
             }
             var thumb = MakeThumbnail(bmp, _settings.ActiveThumbnailProfile.DecodePixelWidth);
+            _settings.RememberExternalFile(full);
+            _settings.Save();
             AddRecentEntry(full, kind, thumb);
             OpenStudioEditor(FrameBitmapBridge.FromBitmapSource(bmp), null);
             _toasts.Show("Opened in Studio", $"{Path.GetFileName(full)} · {bmp.PixelWidth}×{bmp.PixelHeight} px", ToastKind.Success, durationMs: 2400);
@@ -493,6 +504,8 @@ public sealed class AppController : IDisposable
         }
         else if (ext == ".mp4")
         {
+            _settings.RememberExternalFile(full);
+            _settings.Save();
             AddRecentEntry(full, "MP4", null);
             Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
             _toasts.Show("Opened video", Path.GetFileName(full), ToastKind.Info, durationMs: 2200);
@@ -504,6 +517,12 @@ public sealed class AppController : IDisposable
     }
 
     private void ShowHub() => ActivateHubFromExternalLaunch();
+
+    private void ShowHubSettings()
+    {
+        ActivateHubFromExternalLaunch();
+        _hub?.NavigateTo("Settings");
+    }
 
     /// <summary>
     /// Fast <150ms target desktop snapshot: hides hub synchronously, flushes DWM once (~8-16ms instead of 140ms),
@@ -713,11 +732,31 @@ public sealed class AppController : IDisposable
         if (_captureInProgress) return;
         await PrepareDesktopSnapshotAsync((frame, bounds, _) =>
         {
-            var picker = new ColorPickerWindow(frame, bounds, _settings.RecentColors, hex =>
-            {
-                _settings.RememberColor(hex);
-                _settings.Save();
-            });
+            var picker = new ColorPickerWindow(
+                frame,
+                bounds,
+                _settings.RecentColors,
+                hex =>
+                {
+                    _settings.RememberColor(hex);
+                    _settings.Save();
+                },
+                _settings.ColorPickerCopyFormat,
+                removeHex =>
+                {
+                    _settings.RemoveRecentColor(removeHex);
+                    _settings.Save();
+                },
+                () =>
+                {
+                    _settings.ClearRecentColors();
+                    _settings.Save();
+                },
+                fmt =>
+                {
+                    _settings.ColorPickerCopyFormat = fmt;
+                    _settings.Save();
+                });
             if (picker.ShowDialog() == true && !string.IsNullOrEmpty(picker.PickedFormattedColor))
             {
                 _toasts.Show("Colour copied", picker.PickedFormattedColor, swatchHex: picker.PickedHex);
@@ -796,7 +835,8 @@ public sealed class AppController : IDisposable
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"OCR extraction failed:\n{ex.Message}", "ShotSense", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppLogger.Error("OCR", "OCR extraction failed", ex);
+            ShotSenseDialog.Show(_hub, "OCR failed", $"OCR extraction failed:\n{ex.Message}", ShotSenseDialogTone.Warning);
         }
     }
 

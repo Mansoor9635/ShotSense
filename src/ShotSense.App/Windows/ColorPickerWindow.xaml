@@ -15,11 +15,21 @@
           MouseRightButtonDown="OnRightClick">
         <Image x:Name="BackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
 
-        <!-- Quiet top hint pill -->
+        <!-- Quiet top hint pill with format selector -->
         <Border x:Name="HintPill" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,16,0,0"
-                Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="14,6" IsHitTestVisible="False">
-            <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}"
-                       Text="Click = copy HEX  ·  Shift+Click = RGB  ·  Right-Click = HSL  ·  Esc to close" />
+                Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="12,5">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"
+                           Text="Click copies:" />
+                <StackPanel x:Name="CopyFormatStrip" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="24" MinWidth="36" Padding="6,0" Content="HEX" Tag="HEX" Click="OnCopyFormatClick" />
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="24" MinWidth="36" Padding="6,0" Content="RGB" Tag="RGB" Click="OnCopyFormatClick" />
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="24" MinWidth="36" Padding="6,0" Content="HSL" Tag="HSL" Click="OnCopyFormatClick" />
+                    <Button Style="{StaticResource ToolbarIconButton}" Height="24" MinWidth="36" Padding="6,0" Content="HSV" Tag="HSV" Click="OnCopyFormatClick" />
+                </StackPanel>
+                <TextBlock FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0"
+                           Text="· Right-click HSL · Esc close" />
+            </StackPanel>
         </Border>
 
         <!-- Liquid-Glass Magnified 15× Loupe & WCAG Contrast Inspector -->
@@ -75,12 +85,16 @@
             </StackPanel>
         </Border>
 
-        <!-- Recent Swatches Pill (one-click copy!) -->
+        <!-- Recent Swatches Pill (one-click copy, right-click remove, Clear) -->
         <Border x:Name="HistoryPill" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,20"
                 Style="{StaticResource GlassSurface}" CornerRadius="14" Padding="10,6">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Recent" FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <StackPanel x:Name="RecentSwatchesPanel" Orientation="Horizontal" />
+                <Button x:Name="BtnClearHistory" Style="{StaticResource ToolbarIconButton}" Height="22" MinWidth="40" Padding="6,0"
+                        Margin="6,0,0,0" ToolTip="Clear colour history" AutomationProperties.Name="Clear colour history" Click="OnClearHistoryClick">
+                    <TextBlock Text="Clear" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                </Button>
             </StackPanel>
         </Border>
     </Grid>

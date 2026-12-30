@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Diagnostics;
 using ShotSense.Core.Effects;
+using ShotSense.Core.Library;
 using ShotSense.Core.Media;
 using ShotSense.Core.Native;
 using ShotSense.Core.Ocr;
@@ -1027,5 +1029,148 @@ public class OcrAndSettingsTests
             Assert.Equal((byte)0, crop.GetPixel(15, 15).R);
             Assert.Equal((byte)140, crop.GetPixel(0, 0).R);
         }
+    }
+
+    [Fact]
+    public void DisplayTopology_FindHotkeyConflicts_DetectsDuplicatesAndIgnoresEmpty()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Region"] = "Ctrl+Alt+Shift+S",
+            ["Window"] = "ctrl+alt+shift+s",
+            ["Ocr"] = "",
+            ["Ruler"] = "   ",
+            ["Fullscreen"] = "Ctrl+Alt+Shift+F"
+        };
+        var conflicts = DisplayTopology.FindHotkeyConflicts(map);
+        Assert.Single(conflicts);
+        Assert.Equal("Ctrl+Alt+Shift+S", conflicts[0].Chord, ignoreCase: true);
+        Assert.Equal(2, conflicts[0].Actions.Count);
+    }
+
+    [Fact]
+    public void DisplayTopology_ClampBubblePosition_RecoversOffscreenOrb()
+    {
+        // Primary monitor 1920x1032 work area
+        var (l1, t1) = DisplayTopology.ClampBubblePosition(2800, 1600, 66, 66, 0, 0, 1920, 1032, 6);
+        Assert.Equal(1848, l1);
+        Assert.Equal(960, t1);
+
+        // Secondary left monitor with negative coords
+        var (l2, t2) = DisplayTopology.ClampBubblePosition(-2200, -100, 66, 66, -1920, 0, 0, 1032, 6);
+        Assert.Equal(-1914, l2);
+        Assert.Equal(6, t2);
+    }
+
+    [Fact]
+    public void DisplayTopology_ValidateSaveFolder_ChecksValidityAndFreeSpace()
+    {
+        Assert.False(DisplayTopology.ValidateSaveFolder("", out var errEmpty, out _));
+        Assert.NotNull(errEmpty);
+
+        string tempDir = Path.GetTempPath();
+        Assert.True(DisplayTopology.ValidateSaveFolder(tempDir, out var errOk, out var freeBytes));
+        Assert.Null(errOk);
+        Assert.NotNull(freeBytes);
+        Assert.True(freeBytes > 0);
+    }
+
+    [Fact]
+    public void MediaLibraryHelper_FilterSortAndFormatSizeWorkCorrectly()
+    {
+        var now = DateTime.UtcNow;
+        var items = new List<LibraryItemInfo>
+        {
+            new(@"C:\cap\zeta.png", "zeta.png", "PNG", now.AddMinutes(-5), 2048, true, false),
+            new(@"C:\cap\alpha.mp4", "alpha.mp4", "MP4", now.AddMinutes(-1), 5 * 1024 * 1024, true, false),
+            new(@"C:\cap\beta.gif", "beta.gif", "GIF", now.AddMinutes(-2), 1024 * 1024, true, false),
+            new(@"C:\ext\gone.jpg", "gone.jpg", "JPG", now.AddMinutes(-10), 0, false, true)
+        };
+
+        var imgs = MediaLibraryHelper.FilterAndSort(items, null, "Images", "Name");
+        Assert.Equal(2, imgs.Count);
+        Assert.Equal("gone.jpg", imgs[0].FileName);
+
+        var vids = MediaLibraryHelper.FilterAndSort(items, "", "Videos", "Newest");
+        Assert.Single(vids);
+        Assert.Equal("alpha.mp4", vids[0].FileName);
+
+        var bySize = MediaLibraryHelper.FilterAndSort(items, "", "All", "Size");
+        Assert.Equal("alpha.mp4", bySize[0].FileName);
+
+        var searched = MediaLibraryHelper.FilterAndSort(items, "beta", "All", "Newest");
+        Assert.Single(searched);
+
+        Assert.Equal("512 B", MediaLibraryHelper.FormatFileSize(512));
+        Assert.Equal("2.0 KB", MediaLibraryHelper.FormatFileSize(2048));
+        Assert.Equal("5.0 MB", MediaLibraryHelper.FormatFileSize(5 * 1024 * 1024));
+    }
+
+    [Fact]
+    public void AppSettings_NewRedesignFieldsRoundTripAndSanitize()
+    {
+        string tempJson = Path.Combine(Path.GetTempPath(), $"shotsense_v2_{Guid.NewGuid():N}.json");
+        try
+        {
+            var s = new AppSettings
+            {
+                QuickBubbleX = 1420.5,
+                QuickBubbleY = 380.25,
+                FileNamePrefix = "Demo<>:/Shot*",
+                ColorPickerCopyFormat = "hsv"
+            };
+            s.RememberExternalFile(@"C:\temp\a.png");
+            s.RememberExternalFile(@"C:\temp\b.png");
+            s.RemoveRecentColor("#F43F5E");
+            s.NormalizeQualitySettings();
+            s.Save(tempJson);
+
+            var r = AppSettings.Load(tempJson);
+            Assert.Equal(1420.5, r.QuickBubbleX);
+            Assert.Equal(380.25, r.QuickBubbleY);
+            Assert.Equal("DemoShot", r.FileNamePrefix);
+            Assert.Equal("HSV", r.ColorPickerCopyFormat);
+            Assert.Equal(2, r.OpenedExternalFiles.Count);
+            Assert.DoesNotContain("#F43F5E", r.RecentColors, StringComparer.OrdinalIgnoreCase);
+
+            r.ClearRecentColors();
+            Assert.Empty(r.RecentColors);
+        }
+        finally
+        {
+            if (File.Exists(tempJson)) File.Delete(tempJson);
+        }
+    }
+
+    [Fact]
+    public void AppLogger_WritesAndRotatesDeterministically()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shotsense_log_{Guid.NewGuid():N}");
+        string logPath = Path.Combine(dir, "test.log");
+        try
+        {
+            AppLogger.Write("INFO", "Test", new string('A', 200), null, logPath, maxBytes: 120);
+            AppLogger.Write("WARN", "Test", "Rotated entry", new InvalidOperationException("Boom"), logPath, maxBytes: 120);
+
+            Assert.True(File.Exists(logPath));
+            Assert.True(File.Exists(logPath + ".1"));
+            string latest = File.ReadAllText(logPath);
+            Assert.Contains("Rotated entry", latest);
+            Assert.Contains("InvalidOperationException: Boom", latest);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ColorInfo_UnroundedThresholdDoesNotFalselyPassAa()
+    {
+        // #767676 on #FFFFFF has ratio ~4.54 (passes >=4.5); #777777 on #FFFFFF is ~4.48 (must FAIL >=4.5!)
+        double passRatio = new ColorInfo(0x76, 0x76, 0x76).ContrastRatio(new ColorInfo(0xFF, 0xFF, 0xFF));
+        double failRatio = new ColorInfo(0x77, 0x77, 0x77).ContrastRatio(new ColorInfo(0xFF, 0xFF, 0xFF));
+        Assert.True(passRatio >= 4.5, $"Expected #767676/#FFFFFF >= 4.5, got {passRatio:F4}");
+        Assert.True(failRatio < 4.5, $"Expected #777777/#FFFFFF < 4.5, got {failRatio:F4}");
     }
 }

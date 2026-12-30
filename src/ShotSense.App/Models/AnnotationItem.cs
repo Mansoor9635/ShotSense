@@ -34,6 +34,8 @@ public sealed class AnnotationItem
     public int StepNumber { get; set; } = 1;
     public double FontSize { get; set; } = 18;
     public bool Filled { get; set; }
+    public double Opacity { get; set; } = 1.0;
+    public bool IsBold { get; set; } = true;
 
     public Rect Bounds
     {
@@ -81,7 +83,9 @@ public sealed class AnnotationItem
         Text = Text,
         StepNumber = StepNumber,
         FontSize = FontSize,
-        Filled = Filled
+        Filled = Filled,
+        Opacity = Opacity,
+        IsBold = IsBold
     };
 
     public void Translate(double dx, double dy)

@@ -52,6 +52,7 @@ public partial class QuickActionMenuWindow : Window
     private readonly AppSettings _settings;
     private readonly Action<string> _onExecute;
     private readonly Action _onOpenHub;
+    private readonly Action? _onOpenSettings;
     private readonly System.Windows.Point? _anchorScreenPx;
     private readonly List<Button> _heroButtons = [];
     private readonly List<Button> _listButtons = [];
@@ -66,12 +67,14 @@ public partial class QuickActionMenuWindow : Window
         AppSettings settings,
         Action<string> onExecute,
         Action onOpenHub,
-        System.Windows.Point? anchorScreenPx = null)
+        System.Windows.Point? anchorScreenPx = null,
+        Action? onOpenSettings = null)
     {
         InitializeComponent();
         _settings = settings;
         _onExecute = onExecute;
         _onOpenHub = onOpenHub;
+        _onOpenSettings = onOpenSettings;
         _anchorScreenPx = anchorScreenPx;
 
         BuildHeroStrip();
@@ -495,6 +498,14 @@ public partial class QuickActionMenuWindow : Window
         _closing = true;
         Close();
         _onOpenHub();
+    }
+
+    private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (_closing) return;
+        _closing = true;
+        Close();
+        (_onOpenSettings ?? _onOpenHub)();
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e) => Dismiss();
