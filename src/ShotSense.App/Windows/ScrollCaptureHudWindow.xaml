@@ -8,7 +8,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
-        Width="264" Height="420">
+        Width="284" Height="420">
     <Border x:Name="Card" Margin="8" Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="12"
             MouseLeftButtonDown="OnDrag">
         <Grid>
@@ -45,9 +45,10 @@
             </Border>
 
             <StackPanel Grid.Row="2" Margin="0,8,0,8">
-                <TextBlock x:Name="SizeText" Text="Height: 0 px  ·  1 frame"
+                <TextBlock x:Name="SizeText" Text="400 px  ·  1 frame"
                            FontFamily="{StaticResource Font.Mono}" Typography.NumeralAlignment="Tabular"
-                           FontSize="11" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" />
+                           FontSize="11" Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
                 <ProgressBar x:Name="ProgressBar" Height="3" Margin="0,6,0,0" Maximum="100" Value="10"
                              Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.SurfacePressed}" BorderThickness="0" />
             </StackPanel>

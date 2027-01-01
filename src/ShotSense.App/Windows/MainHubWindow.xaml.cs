@@ -73,6 +73,7 @@ public partial class MainHubWindow : Window
     private readonly Action _onRestoreDeletedFile;
     private readonly Action _onFinalizeDeletedFile;
     private readonly Action _onSettingsSaved;
+    private readonly Action<string, string>? _onFileRenamed;
 
     private readonly Dictionary<string, TextBox> _hotkeyBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (Border Swatch, TextBox HexBox)> _colorEditors = new(StringComparer.OrdinalIgnoreCase);
@@ -111,7 +112,8 @@ public partial class MainHubWindow : Window
         Action<string> deleteRecent,
         Action onRestoreDeletedFile,
         Action onFinalizeDeletedFile,
-        Action onSettingsSaved)
+        Action onSettingsSaved,
+        Action<string, string>? onFileRenamed = null)
     {
         InitializeComponent();
 
@@ -134,6 +136,7 @@ public partial class MainHubWindow : Window
         _onRestoreDeletedFile = onRestoreDeletedFile;
         _onFinalizeDeletedFile = onFinalizeDeletedFile;
         _onSettingsSaved = onSettingsSaved;
+        _onFileRenamed = onFileRenamed;
 
         _deleteUndoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _deleteUndoTimer.Tick += OnDeleteUndoCountdownTick;
@@ -361,7 +364,7 @@ public partial class MainHubWindow : Window
 
     private void UpdateHeaderSubtitle()
     {
-        string ver = typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.3.0";
+        string ver = typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.0";
         FooterVersionText.Text = $"v{ver}";
         GlassStatusHint.Text = $"Current material: {GlassCapabilityService.GetStatusSummary(_settings)}";
 
@@ -763,6 +766,7 @@ public partial class MainHubWindow : Window
 
     private void LoadThumbAsync(string path, int decodeW, Border target)
     {
+        target.Tag = path;
         _ = Task.Run(() =>
         {
             try
@@ -776,10 +780,11 @@ public partial class MainHubWindow : Window
                 bi.Freeze();
                 Dispatcher.BeginInvoke(() =>
                 {
-                    target.Child = new System.Windows.Controls.Image { Source = bi, Stretch = Stretch.UniformToFill };
+                    if (Equals(target.Tag, path))
+                        target.Child = new System.Windows.Controls.Image { Source = bi, Stretch = Stretch.UniformToFill };
                 }, DispatcherPriority.Background);
             }
-            catch { }
+            catch { /* unreadable or missing file thumbnail shows clean fallback icon */ }
         });
     }
 
@@ -834,6 +839,7 @@ public partial class MainHubWindow : Window
             _selectedPaths.Remove(oldPath);
             _selectedPaths.Add(newPath);
             _dimCache.Remove(oldPath);
+            _onFileRenamed?.Invoke(oldPath, newPath);
             _ = RefreshLibraryFromDiskAsync();
             SetStatus($"Renamed to {Path.GetFileName(newPath)}");
         }
@@ -846,6 +852,21 @@ public partial class MainHubWindow : Window
     private void OnLibSelDeleteClick(object sender, RoutedEventArgs e)
     {
         var targets = _selectedPaths.ToList();
+        if (targets.Count == 0) return;
+
+        if (targets.Count > 1)
+        {
+            var confirm = ShotSenseDialog.Show(
+                this,
+                $"Delete {targets.Count} files?",
+                $"Only the last deleted item can be restored from the 5-second undo bar. Delete all {targets.Count} selected items?",
+                ShotSenseDialogTone.Warning,
+                primaryLabel: $"Delete {targets.Count}",
+                secondaryLabel: null,
+                cancelLabel: "Cancel");
+            if (confirm != ShotSenseDialogResult.Primary) return;
+        }
+
         _selectedPaths.Clear();
         foreach (var p in targets)
             _deleteRecent(p);
@@ -1038,8 +1059,8 @@ public partial class MainHubWindow : Window
     {
         if (ColorPalettePresets.TryParseRgb(ContrastFgBox.Text, out byte r, out byte g, out byte b))
         {
-            System.Windows.Clipboard.SetText($"#{r:X2}{g:X2}{b:X2}");
-            SetStatus($"Copied #{r:X2}{g:X2}{b:X2}");
+            string hex = $"#{r:X2}{g:X2}{b:X2}";
+            SetStatus(FrameBitmapBridge.TryCopyText(hex) ? $"Copied {hex}" : "Clipboard busy — try again");
         }
     }
 
@@ -1047,8 +1068,8 @@ public partial class MainHubWindow : Window
     {
         if (ColorPalettePresets.TryParseRgb(ContrastBgBox.Text, out byte r, out byte g, out byte b))
         {
-            System.Windows.Clipboard.SetText($"#{r:X2}{g:X2}{b:X2}");
-            SetStatus($"Copied #{r:X2}{g:X2}{b:X2}");
+            string hex = $"#{r:X2}{g:X2}{b:X2}";
+            SetStatus(FrameBitmapBridge.TryCopyText(hex) ? $"Copied {hex}" : "Clipboard busy — try again");
         }
     }
 
@@ -1291,7 +1312,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.3.0"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.0"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });
@@ -1925,14 +1946,28 @@ public partial class MainHubWindow : Window
 
     private void OnOpenFolderClick(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(_settings.SaveFolder);
-        Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
+        try
+        {
+            Directory.CreateDirectory(_settings.SaveFolder);
+            Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShotSenseDialog.Show(this, "Could not open folder", ex.Message, ShotSenseDialogTone.Warning);
+        }
     }
 
     private void OnOpenLogsClick(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(AppLogger.DefaultLogDirectory);
-        Process.Start(new ProcessStartInfo("explorer.exe", AppLogger.DefaultLogDirectory) { UseShellExecute = true });
+        try
+        {
+            Directory.CreateDirectory(AppLogger.DefaultLogDirectory);
+            Process.Start(new ProcessStartInfo("explorer.exe", AppLogger.DefaultLogDirectory) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShotSenseDialog.Show(this, "Could not open logs folder", ex.Message, ShotSenseDialogTone.Warning);
+        }
     }
 
     private void OnBrowseFolderClick(object sender, RoutedEventArgs e)
@@ -2095,7 +2130,7 @@ public partial class MainHubWindow : Window
     private void OnTitleBarDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2) OnMaximizeClick(sender, e);
-        else DragMove();
+        else if (e.LeftButton == MouseButtonState.Pressed) DragMove();
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;

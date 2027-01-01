@@ -20,6 +20,7 @@ public partial class App : System.Windows.Application
     public const string ShowHubEventName = @"Local\ShotSense_ShowHub_Event";
 
     private Mutex? _singleInstanceMutex;
+    private bool _ownsMutex;
     private EventWaitHandle? _showHubEvent;
     private RegisteredWaitHandle? _showHubWaitHandle;
     private AppController? _controller;
@@ -46,12 +47,19 @@ public partial class App : System.Windows.Application
             RunLiveUiVerify(e.Args.Length > 1 ? e.Args[1] : Path.Combine(Path.GetTempPath(), "shotsense_ui_verify"));
             return;
         }
+        if (e.Args.Length > 0 && string.Equals(e.Args[0], "--verify-tools", StringComparison.OrdinalIgnoreCase))
+        {
+            string outDir = e.Args.Length > 1 ? e.Args[1] : Path.Combine(Path.GetTempPath(), "shotsense_tools_verify");
+            _ = RunToolsVerifyAsync(outDir);
+            return;
+        }
 
         bool startMinimized = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         var fileArgs = e.Args.Where(a => !a.StartsWith("--", StringComparison.OrdinalIgnoreCase) && File.Exists(a)).ToList();
 
         bool isNewInstance;
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out isNewInstance);
+        _ownsMutex = isNewInstance;
         if (!isNewInstance)
         {
             foreach (var f in fileArgs)
@@ -75,6 +83,17 @@ public partial class App : System.Windows.Application
         }
 
         base.OnStartup(e);
+
+        AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
+        {
+            if (ex.ExceptionObject is Exception err)
+                ShotSense.Core.Diagnostics.AppLogger.Error("AppDomain", "Fatal unhandled exception", err);
+        };
+        TaskScheduler.UnobservedTaskException += (_, ex) =>
+        {
+            ShotSense.Core.Diagnostics.AppLogger.Error("TaskScheduler", "Unobserved task exception", ex.Exception);
+            ex.SetObserved();
+        };
 
         DispatcherUnhandledException += (_, ex) =>
         {
@@ -107,7 +126,11 @@ public partial class App : System.Windows.Application
         _showHubWaitHandle?.Unregister(null);
         _showHubEvent?.Dispose();
         _controller?.Dispose();
-        _singleInstanceMutex?.ReleaseMutex();
+        if (_ownsMutex)
+        {
+            try { _singleInstanceMutex?.ReleaseMutex(); }
+            catch (ApplicationException) { /* already released */ }
+        }
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }
@@ -307,7 +330,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.3.0", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.4.0", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());
@@ -543,6 +566,59 @@ public partial class App : System.Windows.Application
             log.Add($"TransparencySlider_Persisted={reloadedSlider.GlassTransparencyPercent}%, OK={sliderPersisted}");
             log.Add($"07_QuickMenu=CAPTURED ({quickMenuDark.ActualWidth:0}x{quickMenuDark.ActualHeight:0})");
 
+            // 9. Expanded coverage: Populated Library (Grid + List) with PNG & TIFF, Narrow responsive Home (800x600),
+            //    RulerWindow, PinnedWindow, ScrollCaptureHudWindow, and ToastWindow!
+            string libDir = Path.Combine(outDir, "sample_lib");
+            Directory.CreateDirectory(libDir);
+            FrameBitmapBridge.SavePng(FrameBitmapBridge.ToBitmapSource(sampleFrame), Path.Combine(libDir, "Shot_2027-01-01_UI_Design.png"));
+            FrameBitmapBridge.SaveTiffLossless(FrameBitmapBridge.ToBitmapSource(sampleFrame), Path.Combine(libDir, "Shot_2027-01-01_Lossless.tif"));
+            settings.SaveFolder = libDir;
+            settings.GlassTransparencyPercent = 16;
+            ThemeService.Apply(settings);
+
+            hub.NavigateTo("Library");
+            PumpFrames(450);
+            SnapWindow(hub, Path.Combine(outDir, "20_library_populated_grid.png"));
+            var btnLibList = (System.Windows.Controls.Button)hub.FindName("BtnLibList");
+            btnLibList.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpFrames(320);
+            SnapWindow(hub, Path.Combine(outDir, "21_library_populated_list.png"));
+
+            // Responsive narrow Home check (min-width reflow)
+            hub.NavigateTo("Home");
+            hub.Width = 820;
+            hub.Height = 600;
+            PumpFrames(320);
+            SnapWindow(hub, Path.Combine(outDir, "22_home_narrow_820x600.png"));
+
+            // Secondary windows visual sweep
+            var vbBounds = new Win32Native.RECT { Left = 0, Top = 0, Right = 640, Bottom = 400 };
+            var rulerWin = new Windows.RulerWindow(sampleFrame, vbBounds, settings);
+            rulerWin.Show();
+            PumpFrames(320);
+            SnapWindow(rulerWin, Path.Combine(outDir, "23_ruler_window.png"));
+            try { rulerWin.Close(); } catch { }
+
+            var pinWin = new Windows.PinnedWindow(
+                FrameBitmapBridge.ToBitmapSource(sampleFrame), "Pin 640×400", settings,
+                ext => Path.Combine(libDir, $"pin.{ext}"), _ => { }, _ => { }, () => { });
+            pinWin.Show();
+            PumpFrames(320);
+            SnapWindow(pinWin, Path.Combine(outDir, "24_pinned_window.png"));
+            try { pinWin.Close(); } catch { }
+
+            var toastWin = new ShotSense.App.Windows.ToastWindow(settings, "Screenshot saved", "Shot_2027-01-01_UI_Design.png · 640×400 px", ShotSense.App.Windows.ToastKind.Success, null, "Show", () => { }, 5000, _ => { });
+            toastWin.Show();
+            PumpFrames(320);
+            SnapWindow(toastWin, Path.Combine(outDir, "25_toast_window.png"));
+            try { toastWin.Close(); } catch { }
+
+            var scrollHud = new Windows.ScrollCaptureHudWindow(new Win32Native.RECT { Left = 80, Top = 80, Right = 480, Bottom = 480 }, sampleFrame, settings, _ => { });
+            scrollHud.Show();
+            PumpFrames(320);
+            SnapWindow(scrollHud, Path.Combine(outDir, "26_scroll_hud_window.png"));
+            try { scrollHud.Close(); } catch { }
+
             log.Add($"UI_STATUS={(applyHit && persistedOrange && sliderPersisted ? "PASS" : "FAIL")}");
             File.WriteAllLines(reportPath, log);
             try { quickMenuDark.Close(); } catch { }
@@ -555,6 +631,21 @@ public partial class App : System.Windows.Application
             log.Add(ex.ToString());
             File.WriteAllLines(reportPath, log);
             Shutdown(1);
+        }
+    }
+
+    private async Task RunToolsVerifyAsync(string outDir)
+    {
+        try
+        {
+            int exit = await ShotSense.App.Diagnostics.ToolVerificationHarness.RunAllAsync(outDir);
+            Environment.Exit(exit);
+        }
+        catch (Exception ex)
+        {
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "tools_verify_report.txt"), $"TOOLS_STATUS=FAIL\n{ex}\n");
+            Environment.Exit(1);
         }
     }
 }

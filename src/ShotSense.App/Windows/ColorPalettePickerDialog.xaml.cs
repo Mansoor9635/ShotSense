@@ -64,6 +64,7 @@ public partial class ColorPalettePickerDialog : Window
                 BorderThickness = new Thickness(1),
                 ToolTip = hex
             };
+            System.Windows.Automation.AutomationProperties.SetName(btn, $"Quick swatch {hex}");
             var tmpl = new ControlTemplate(typeof(Button));
             var bd = new FrameworkElementFactory(typeof(Border));
             bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));

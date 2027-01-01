@@ -109,7 +109,7 @@ public partial class ColorPickerWindow : Window
                 e.Handled = true;
                 PickedHex = hex;
                 PickedFormattedColor = hex;
-                System.Windows.Clipboard.SetText(hex);
+                FrameBitmapBridge.TryCopyText(hex);
                 DialogResult = true;
                 Close();
             };
@@ -225,7 +225,7 @@ public partial class ColorPickerWindow : Window
         if (HintPill.IsMouseOver || HistoryPill.IsMouseOver) return;
         PickedHex = _current.Hex;
         PickedFormattedColor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? _current.Rgb : FormatCurrentColor();
-        System.Windows.Clipboard.SetText(PickedFormattedColor);
+        FrameBitmapBridge.TryCopyText(PickedFormattedColor);
         _onColorPicked(_current.Hex);
         DialogResult = true;
         Close();
@@ -235,7 +235,7 @@ public partial class ColorPickerWindow : Window
     {
         PickedHex = _current.Hex;
         PickedFormattedColor = _current.HslString;
-        System.Windows.Clipboard.SetText(PickedFormattedColor);
+        FrameBitmapBridge.TryCopyText(PickedFormattedColor);
         _onColorPicked(_current.Hex);
         DialogResult = true;
         Close();
@@ -249,4 +249,38 @@ public partial class ColorPickerWindow : Window
             Close();
         }
     }
+
+    internal void TestSampleAtPixel(int px, int py)
+    {
+        int cx = Math.Clamp(px, 0, _frame.Width - 1);
+        int cy = Math.Clamp(py, 0, _frame.Height - 1);
+        for (int dy = -Radius; dy <= Radius; dy++)
+        {
+            int sy = Math.Clamp(cy + dy, 0, _frame.Height - 1);
+            for (int dx = -Radius; dx <= Radius; dx++)
+            {
+                int sx = Math.Clamp(cx + dx, 0, _frame.Width - 1);
+                var p = _frame.GetPixel(sx, sy);
+                int idx = ((dy + Radius) * Patch + (dx + Radius)) * 4;
+                _buf[idx] = p.B; _buf[idx + 1] = p.G; _buf[idx + 2] = p.R; _buf[idx + 3] = 255;
+            }
+        }
+        _zoomBitmap.WritePixels(new Int32Rect(0, 0, Patch, Patch), _buf, Patch * 4, 0);
+        var center = _frame.GetPixel(cx, cy);
+        _current = new ColorInfo(center.R, center.G, center.B);
+        ColorSwatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(center.R, center.G, center.B));
+        HexText.Text = _current.Hex;
+        RgbText.Text = center.A < 255 ? $"rgba({center.R}, {center.G}, {center.B}, {center.A})" : _current.Rgb;
+        HslText.Text = _current.HslString;
+        HsvCoordText.Text = $"{_current.HsvString} · {_bounds.Left + cx}, {_bounds.Top + cy}";
+        double cw = _current.ContrastRatio(new ColorInfo(255, 255, 255));
+        double cb = _current.ContrastRatio(new ColorInfo(0, 0, 0));
+        UpdateWcagBadge(WcagWhiteBadge, WcagWhiteText, "W", cw);
+        UpdateWcagBadge(WcagBlackBadge, WcagBlackText, "B", cb);
+        WcagLargeText.Text = $"Large ≥3:1: W {(cw >= 3.0 ? "AA" : "Fail")} · B {(cb >= 3.0 ? "AA" : "Fail")}";
+        InspectorCard.Margin = new Thickness(Math.Min(cx + 20, Math.Max(8, Width - 220)), Math.Min(cy + 20, Math.Max(8, Height - 300)), 0, 0);
+    }
+    internal ColorInfo TestCurrentColor => _current;
+    internal string TestFormatCurrent() => FormatCurrentColor();
+    internal int TestRecentCount => _recentColors.Count;
 }

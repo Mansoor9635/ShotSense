@@ -55,6 +55,8 @@ public static class Win32Native
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
     public const int WHEEL_DELTA = 120;
 
+    public const int SM_CXCURSOR = 13;
+    public const int SM_CYCURSOR = 14;
     public const int SM_XVIRTUALSCREEN = 76;
     public const int SM_YVIRTUALSCREEN = 77;
     public const int SM_CXVIRTUALSCREEN = 78;

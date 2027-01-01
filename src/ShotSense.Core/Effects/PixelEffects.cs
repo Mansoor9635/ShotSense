@@ -214,26 +214,28 @@ public static class PixelEffects
 
     public static void ApplyRegionBlurInPlace(CaptureFrame target, int x, int y, int width, int height, int radius)
     {
-        int sx = Math.Clamp(x, 0, target.Width - 1);
-        int sy = Math.Clamp(y, 0, target.Height - 1);
-        int cw = Math.Clamp(width, 1, target.Width - sx);
-        int ch = Math.Clamp(height, 1, target.Height - sy);
+        int x0 = Math.Clamp(x, 0, target.Width);
+        int y0 = Math.Clamp(y, 0, target.Height);
+        int x1 = Math.Clamp(x + width, 0, target.Width);
+        int y1 = Math.Clamp(y + height, 0, target.Height);
+        if (x1 <= x0 || y1 <= y0) return;
 
-        var crop = target.Crop(sx, sy, cw, ch);
+        var crop = target.Crop(x0, y0, x1 - x0, y1 - y0);
         var blurred = ApplyGaussianBlur(crop, radius);
-        Blit(target, blurred, sx, sy);
+        Blit(target, blurred, x0, y0);
     }
 
     public static void ApplyRegionPixelateInPlace(CaptureFrame target, int x, int y, int width, int height, int blockSize)
     {
-        int sx = Math.Clamp(x, 0, target.Width - 1);
-        int sy = Math.Clamp(y, 0, target.Height - 1);
-        int cw = Math.Clamp(width, 1, target.Width - sx);
-        int ch = Math.Clamp(height, 1, target.Height - sy);
+        int x0 = Math.Clamp(x, 0, target.Width);
+        int y0 = Math.Clamp(y, 0, target.Height);
+        int x1 = Math.Clamp(x + width, 0, target.Width);
+        int y1 = Math.Clamp(y + height, 0, target.Height);
+        if (x1 <= x0 || y1 <= y0) return;
 
-        var crop = target.Crop(sx, sy, cw, ch);
+        var crop = target.Crop(x0, y0, x1 - x0, y1 - y0);
         var mosaic = ApplyPixelate(crop, blockSize);
-        Blit(target, mosaic, sx, sy);
+        Blit(target, mosaic, x0, y0);
     }
 
     private static void Blit(CaptureFrame dst, CaptureFrame src, int dstX, int dstY)

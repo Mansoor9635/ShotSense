@@ -51,8 +51,11 @@ public partial class PinnedWindow : Window
         _onCloseAll = onCloseAll;
         Title = title;
 
-        double maxW = SystemParameters.PrimaryScreenWidth * 0.52;
-        double maxH = SystemParameters.PrimaryScreenHeight * 0.52;
+        // Size initial pin against the cursor's active monitor work area (mixed-DPI safe)
+        Win32Native.GetCursorPos(out var initPt);
+        var initMon = DisplayTopology.GetMonitorInfoForPoint(initPt.X, initPt.Y);
+        double maxW = (initMon.WorkRect.Width / Math.Max(0.5, initMon.DpiScaleX)) * 0.52;
+        double maxH = (initMon.WorkRect.Height / Math.Max(0.5, initMon.DpiScaleY)) * 0.52;
         double fit = Math.Min(1.0, Math.Min(maxW / bitmap.PixelWidth, maxH / bitmap.PixelHeight));
         _baseWidth = Math.Max(80, bitmap.PixelWidth * fit);
         _baseHeight = Math.Max(60, bitmap.PixelHeight * fit);
@@ -98,7 +101,10 @@ public partial class PinnedWindow : Window
         {
             HoverBar.Visibility = Visibility.Collapsed;
             FrameBorder.Opacity = Math.Min(_opacityVal, 0.68);
-            ShowBadge("Click-through ON · Ctrl+Alt+Shift+P or Tray to unlock");
+            string unlockChord = _settings.GetHotkey("TogglePinClickThrough");
+            ShowBadge(string.IsNullOrWhiteSpace(unlockChord)
+                ? "Click-through ON · Tray to unlock"
+                : $"Click-through ON · {unlockChord} or Tray to unlock");
         }
         else
         {
@@ -205,8 +211,7 @@ public partial class PinnedWindow : Window
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
-        FrameBitmapBridge.CopyToClipboard(_bitmap);
-        ShowBadge("Copied lossless PNG");
+        ShowBadge(FrameBitmapBridge.TryCopyToClipboard(_bitmap, out _) ? "Copied lossless PNG" : "Clipboard busy — try again");
     }
 
     private void OnOcrClick(object sender, RoutedEventArgs e) => _onOcrRequested(_bitmap);
@@ -214,10 +219,18 @@ public partial class PinnedWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        var profile = _settings.ActiveImageProfile;
-        string path = _nextOutputPath(profile.Extension);
-        FrameBitmapBridge.SaveBitmap(_bitmap, path, profile.JpegQuality);
-        ShowBadge($"Saved {profile.ShortLabel}");
+        try
+        {
+            var profile = _settings.ActiveImageProfile;
+            string path = _nextOutputPath(profile.Extension);
+            FrameBitmapBridge.SaveBitmap(_bitmap, path, profile.JpegQuality);
+            ShowBadge($"Saved {profile.ShortLabel}");
+        }
+        catch (Exception ex)
+        {
+            ShotSense.Core.Diagnostics.AppLogger.Error("Pin", "Failed saving pinned capture", ex);
+            ShowBadge($"Save failed: {ex.Message}");
+        }
     }
 
     private void OnToggleTopmost(object sender, RoutedEventArgs e)
@@ -242,4 +255,11 @@ public partial class PinnedWindow : Window
         SpringAnimator.Shared.SpringPopOut(FrameBorder, Close);
 
     private void OnCloseAllClick(object sender, RoutedEventArgs e) => _onCloseAll();
+
+    internal string TestBadgeText => BadgeText.Text;
+    internal double TestPinWidth => PinImage.Width;
+    internal double TestFrameOpacity => FrameBorder.Opacity;
+    internal void TestSetOpacity(double val) => OpacitySlider.Value = val;
+    internal void TestReset() => OnResetClick(this, new RoutedEventArgs());
+    internal void TestSave() => OnSaveClick(this, new RoutedEventArgs());
 }

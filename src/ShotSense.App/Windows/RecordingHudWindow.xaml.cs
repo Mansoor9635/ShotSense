@@ -50,20 +50,16 @@ public partial class RecordingHudWindow : Window
             : $"REC · MP4 ({recorder.QualityLabel})";
         _borderWindow = BuildRegionBorderWindow(region, settings);
 
-        _recorder.StatusUpdated += status =>
-        {
-            Dispatcher.BeginInvoke(() =>
-            {
-                TimerText.Text = $"{(int)status.Elapsed.TotalMinutes:00}:{status.Elapsed.Seconds:00}";
-                string tag = status.Backend.Contains("DXGI") ? "DXGI" : "GDI";
-                StatsText.Text = $"{status.CurrentFps:0} fps · {tag}";
-                RecDot.Opacity = status.IsPaused ? 0.35 : (_pulseOn ? 1.0 : 0.35);
-            });
-        };
+        _recorder.StatusUpdated += OnRecorderStatusUpdated;
 
         _pulseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(520) };
         _pulseTimer.Tick += (_, _) =>
         {
+            if (MotionPolicy.ShouldReduceMotion)
+            {
+                RecDot.Opacity = _recorder.IsPaused ? 0.45 : 1.0;
+                return;
+            }
             _pulseOn = !_pulseOn;
             RecDot.Opacity = _recorder.IsPaused ? 0.35 : (_pulseOn ? 1.0 : 0.35);
         };
@@ -105,10 +101,22 @@ public partial class RecordingHudWindow : Window
 
         Closed += (_, _) =>
         {
+            _recorder.StatusUpdated -= OnRecorderStatusUpdated;
             _countdownTimer.Stop();
             _pulseTimer.Stop();
             _borderWindow.Close();
         };
+    }
+
+    private void OnRecorderStatusUpdated(RecordingStatus status)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            TimerText.Text = $"{(int)status.Elapsed.TotalMinutes:00}:{status.Elapsed.Seconds:00}";
+            string tag = status.Backend.Contains("DXGI") ? "DXGI" : "GDI";
+            StatsText.Text = $"{status.CurrentFps:0} fps · {tag}";
+            RecDot.Opacity = status.IsPaused ? 0.45 : (MotionPolicy.ShouldReduceMotion || _pulseOn ? 1.0 : 0.35);
+        });
     }
 
     private void PositionNearRegion()
@@ -151,7 +159,7 @@ public partial class RecordingHudWindow : Window
     {
         var border = new System.Windows.Shapes.Rectangle
         {
-            Stroke = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("Brush.Danger"),
+            Stroke = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("Brush.Recording"),
             StrokeThickness = 1.5,
             StrokeDashArray = [5, 3],
             Fill = System.Windows.Media.Brushes.Transparent
@@ -243,5 +251,15 @@ public partial class RecordingHudWindow : Window
         _onCancelled();
     }
 
-    private void OnDrag(object sender, MouseButtonEventArgs e) => DragMove();
+    private void OnDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    internal void TestBeginNow() => BeginActualRecording();
+    internal void TestTogglePause() => OnPauseClick(this, new RoutedEventArgs());
+    internal void TestToggleCompact() => OnCompactToggleClick(this, new RoutedEventArgs());
+    internal void TestCancel() => OnCancelClick(this, new RoutedEventArgs());
+    internal string TestFormatBadge => FormatBadge.Text;
+    internal bool TestStatsVisible => StatsText.Visibility == Visibility.Visible;
 }

@@ -328,4 +328,8 @@ public partial class QuickActionMenuWindow : Window
         if (id == "Hub") OnOpenHubClick(sender, e);
         else if (!string.IsNullOrEmpty(id)) TriggerAction(id);
     }
+
+    internal static int TestActionCount => AllActions.Length;
+    internal void TestSelectIndex(int idx) => SelectIndex(idx);
+    internal string TestDynamicHint => DynamicHintText.Text;
 }

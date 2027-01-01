@@ -20,7 +20,7 @@
     <RootNamespace>ShotSense.App</RootNamespace>
     <Product>ShotSense</Product>
     <Description>Advanced standalone Windows screenshot, OCR, annotation, recording, and screen utility toolkit.</Description>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishReadyToRun>true</PublishReadyToRun>

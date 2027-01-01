@@ -33,6 +33,8 @@ public static class GifEncoder
         bool exactMode = octreeDepth >= 8 && pixelTolerance == 0;
         int canvasW = frames[0].Frame.Width;
         int canvasH = frames[0].Frame.Height;
+        if (canvasW > ushort.MaxValue || canvasH > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(frames), $"GIF dimensions ({canvasW}x{canvasH}) exceed GIF89a 65535 px limit.");
 
         // 1. GIF89a Header
         output.Write("GIF89a"u8);

@@ -31,6 +31,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     private System.Windows.Point _dragStart;
     private System.Windows.Point _lastMovePoint;
     private bool _isDraggingSelection;
+    private int _activeResizeHandle = -1; // 0=TL, 1=TR, 2=BL, 3=BR
     private TextBox? _inlineTextBox;
     private Canvas? _overlayHost;
     private OcrExtractionResult? _ocrResult;
@@ -64,8 +65,15 @@ public sealed class AnnotationCanvasControl : FrameworkElement
     public bool IsDirty => _items.Count > 0 || _undoStack.Count > 0;
 
     public event Action? StateChanged;
+    public event Action? ContentEdited;
     public event Action<string>? OcrTextClicked;
     public event Action<Rect>? CropRequested;
+
+    private void RaiseContentEdited()
+    {
+        ContentEdited?.Invoke();
+        StateChanged?.Invoke();
+    }
 
     public AnnotationCanvasControl()
     {
@@ -118,7 +126,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _undoStack.Clear();
         _redoStack.Clear();
         SetBaseFrame(cropped);
-        StateChanged?.Invoke();
+        RaiseContentEdited();
     }
 
     public void SetOcrOverlay(OcrExtractionResult? result, bool show)
@@ -167,7 +175,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _selectedItem = null;
         _effectCache.Clear();
         InvalidateVisual();
-        StateChanged?.Invoke();
+        RaiseContentEdited();
     }
 
     public void Redo()
@@ -180,7 +188,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _selectedItem = null;
         _effectCache.Clear();
         InvalidateVisual();
-        StateChanged?.Invoke();
+        RaiseContentEdited();
     }
 
     public void DeleteSelected()
@@ -191,7 +199,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _effectCache.Remove(_selectedItem.Id);
         _selectedItem = null;
         InvalidateVisual();
-        StateChanged?.Invoke();
+        RaiseContentEdited();
     }
 
     public void ClearAll()
@@ -203,7 +211,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         _selectedItem = null;
         NextStepNumber = 1;
         InvalidateVisual();
-        StateChanged?.Invoke();
+        RaiseContentEdited();
     }
 
     private void PushUndoSnapshot()
@@ -234,34 +242,54 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         base.OnMouseDown(e);
         if (_baseFrame is null) return;
         Focus();
+        if (HandlePointerDown(e.GetPosition(this), e.ChangedButton))
+            CaptureMouse();
+    }
 
-        var pt = ClampToFrame(e.GetPosition(this));
+    internal bool HandlePointerDown(System.Windows.Point rawPt, MouseButton button = MouseButton.Left)
+    {
+        if (_baseFrame is null) return false;
+        var pt = ClampToFrame(rawPt);
 
         if (ShowOcrOverlay && _ocrResult is not null)
         {
             var hit = FindWordAt(pt);
             if (hit is not null)
                 OcrTextClicked?.Invoke(hit.Text);
-            return;
+            return false;
         }
 
-        if (ReadOnly || e.ChangedButton != MouseButton.Left) return;
+        if (ReadOnly || button != MouseButton.Left) return false;
 
         CommitInlineText();
 
         if (ActiveTool == AnnotationTool.Select)
         {
+            if (_selectedItem is not null && CanResizeItem(_selectedItem))
+            {
+                int handle = HitTestResizeHandle(_selectedItem, pt);
+                if (handle >= 0)
+                {
+                    PushUndoSnapshot();
+                    _activeResizeHandle = handle;
+                    _lastMovePoint = pt;
+                    return true;
+                }
+            }
+
             _selectedItem = _items.LastOrDefault(i => i.HitTest(pt));
             if (_selectedItem is not null)
             {
                 PushUndoSnapshot();
                 _isDraggingSelection = true;
                 _lastMovePoint = pt;
-                CaptureMouse();
+                InvalidateVisual();
+                StateChanged?.Invoke();
+                return true;
             }
             InvalidateVisual();
             StateChanged?.Invoke();
-            return;
+            return false;
         }
 
         if (ActiveTool == AnnotationTool.StepBadge)
@@ -272,19 +300,20 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 Tool = AnnotationTool.StepBadge,
                 StrokeColor = StrokeColor,
                 FontSize = FontSize,
+                Opacity = AnnotationOpacity,
                 Start = pt,
                 End = pt,
                 StepNumber = NextStepNumber++
             });
             InvalidateVisual();
-            StateChanged?.Invoke();
-            return;
+            RaiseContentEdited();
+            return false;
         }
 
         if (ActiveTool == AnnotationTool.Text)
         {
             SpawnInlineTextBox(pt);
-            return;
+            return false;
         }
 
         _dragStart = pt;
@@ -302,16 +331,14 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             End = pt,
             Points = [pt]
         };
-        CaptureMouse();
         InvalidateVisual();
+        return true;
     }
 
-    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    internal void HandlePointerMove(System.Windows.Point rawPt, bool shiftDown = false)
     {
-        base.OnMouseMove(e);
         if (_baseFrame is null) return;
-
-        var pt = ClampToFrame(e.GetPosition(this));
+        var pt = ClampToFrame(rawPt);
 
         if (ShowOcrOverlay && _ocrResult is not null)
         {
@@ -321,6 +348,15 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 _hoveredWord = hit;
                 InvalidateVisual();
             }
+            return;
+        }
+
+        if (_activeResizeHandle >= 0 && _selectedItem is not null)
+        {
+            ResizeSelectedItem(_selectedItem, _activeResizeHandle, pt);
+            if (_selectedItem.Tool is AnnotationTool.Blur or AnnotationTool.Pixelate)
+                _effectCache.Remove(_selectedItem.Id);
+            InvalidateVisual();
             return;
         }
 
@@ -336,6 +372,17 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             return;
         }
 
+        if (ActiveTool == AnnotationTool.Select && _selectedItem is not null && CanResizeItem(_selectedItem))
+        {
+            int hoverHandle = HitTestResizeHandle(_selectedItem, pt);
+            Cursor = hoverHandle switch
+            {
+                0 or 3 => System.Windows.Input.Cursors.SizeNWSE,
+                1 or 2 => System.Windows.Input.Cursors.SizeNESW,
+                _ => _selectedItem.HitTest(pt) ? System.Windows.Input.Cursors.SizeAll : System.Windows.Input.Cursors.Arrow
+            };
+        }
+
         if (_activeDraft is null) return;
 
         if (_activeDraft.Tool is AnnotationTool.Pen or AnnotationTool.Highlighter)
@@ -346,7 +393,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         }
         else
         {
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
+            if (shiftDown &&
                 _activeDraft.Tool is AnnotationTool.Rectangle or AnnotationTool.Ellipse)
             {
                 double dx = pt.X - _dragStart.X;
@@ -361,19 +408,22 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         InvalidateVisual();
     }
 
-    protected override void OnMouseUp(MouseButtonEventArgs e)
+    internal void HandlePointerUp()
     {
-        base.OnMouseUp(e);
+        if (_activeResizeHandle >= 0)
+        {
+            _activeResizeHandle = -1;
+            RaiseContentEdited();
+            return;
+        }
         if (_isDraggingSelection)
         {
             _isDraggingSelection = false;
-            ReleaseMouseCapture();
-            StateChanged?.Invoke();
+            RaiseContentEdited();
             return;
         }
 
         if (_activeDraft is null) return;
-        ReleaseMouseCapture();
 
         bool valid = _activeDraft.Tool is AnnotationTool.Pen or AnnotationTool.Highlighter
             ? _activeDraft.Points.Count >= 2
@@ -392,10 +442,67 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             PushUndoSnapshot();
             _items.Add(_activeDraft);
             TrimEffectCache();
-            StateChanged?.Invoke();
+            RaiseContentEdited();
         }
         _activeDraft = null;
         InvalidateVisual();
+    }
+
+    internal TextBox? ActiveInlineTextBox => _inlineTextBox;
+    internal void CancelInlineTextPublic() => CancelInlineText();
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        HandlePointerMove(e.GetPosition(this), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_activeResizeHandle >= 0 || _isDraggingSelection || _activeDraft is not null)
+            ReleaseMouseCapture();
+        HandlePointerUp();
+    }
+
+    private static bool CanResizeItem(AnnotationItem item) =>
+        item.Tool is AnnotationTool.Line or AnnotationTool.Arrow or AnnotationTool.Rectangle
+            or AnnotationTool.Ellipse or AnnotationTool.Blur or AnnotationTool.Pixelate or AnnotationTool.Redact;
+
+    private static int HitTestResizeHandle(AnnotationItem item, System.Windows.Point pt)
+    {
+        var b = item.Bounds;
+        b.Inflate(4, 4);
+        var handles = new[] { b.TopLeft, b.TopRight, b.BottomLeft, b.BottomRight };
+        for (int i = 0; i < handles.Length; i++)
+        {
+            if ((pt - handles[i]).Length <= 9.0)
+                return i;
+        }
+        return -1;
+    }
+
+    private static void ResizeSelectedItem(AnnotationItem item, int handle, System.Windows.Point pt)
+    {
+        if (item.Tool is AnnotationTool.Line or AnnotationTool.Arrow)
+        {
+            // Keep endpoint drag aligned to nearest dragged corner
+            if (handle is 0 or 2) item.Start = pt;
+            else item.End = pt;
+            return;
+        }
+
+        var b = item.Bounds;
+        double left = b.Left, top = b.Top, right = b.Right, bottom = b.Bottom;
+        switch (handle)
+        {
+            case 0: left = Math.Min(pt.X, right - 4); top = Math.Min(pt.Y, bottom - 4); break;
+            case 1: right = Math.Max(pt.X, left + 4); top = Math.Min(pt.Y, bottom - 4); break;
+            case 2: left = Math.Min(pt.X, right - 4); bottom = Math.Max(pt.Y, top + 4); break;
+            case 3: right = Math.Max(pt.X, left + 4); bottom = Math.Max(pt.Y, top + 4); break;
+        }
+        item.Start = new System.Windows.Point(left, top);
+        item.End = new System.Windows.Point(right, bottom);
     }
 
     private void TrimEffectCache()
@@ -428,7 +535,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
         var tb = new TextBox
         {
             FontSize = FontSize,
-            FontWeight = FontWeights.SemiBold,
+            FontWeight = TextBold ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = new SolidColorBrush(StrokeColor),
             Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(205, 13, 18, 28)),
             BorderBrush = new SolidColorBrush(StrokeColor),
@@ -447,7 +554,11 @@ public sealed class AnnotationCanvasControl : FrameworkElement
             if (ke.Key == Key.Enter) { CommitInlineText(); ke.Handled = true; }
             else if (ke.Key == Key.Escape) { CancelInlineText(); ke.Handled = true; }
         };
-        tb.LostFocus += (_, _) => CommitInlineText();
+        tb.LostFocus += (_, _) =>
+        {
+            if (ReferenceEquals(_inlineTextBox, tb))
+                CommitInlineText();
+        };
 
         _inlineTextBox = tb;
         _overlayHost.Children.Add(tb);
@@ -477,7 +588,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 Text = text
             });
             InvalidateVisual();
-            StateChanged?.Invoke();
+            RaiseContentEdited();
         }
     }
 
@@ -603,7 +714,7 @@ public sealed class AnnotationCanvasControl : FrameworkElement
                 break;
 
             case AnnotationTool.Highlighter:
-                var hlColor = System.Windows.Media.Color.FromArgb(95, item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B);
+                var hlColor = System.Windows.Media.Color.FromArgb((byte)Math.Clamp(Math.Round(95 * item.Opacity), 16, 220), item.StrokeColor.R, item.StrokeColor.G, item.StrokeColor.B);
                 var hlPen = new System.Windows.Media.Pen(new SolidColorBrush(hlColor), item.Thickness)
                 {
                     StartLineCap = PenLineCap.Round,

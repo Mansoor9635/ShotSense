@@ -170,5 +170,8 @@ public partial class ShotSenseDialog : Window
         }
     }
 
-    private void OnDrag(object sender, MouseButtonEventArgs e) => DragMove();
+    private void OnDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
 }

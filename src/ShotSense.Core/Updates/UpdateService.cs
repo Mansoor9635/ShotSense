@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ShotSense.Core.Diagnostics;
 
 namespace ShotSense.Core.Updates;
 
@@ -114,6 +115,14 @@ public static partial class UpdateService
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
+        if (!Uri.TryCreate(release.InstallerDownloadUrl, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !(uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+              uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("Refusing to download update from an untrusted or non-HTTPS URL.");
+        }
+
         string updatesDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ShotSense",
@@ -124,54 +133,63 @@ public static partial class UpdateService
         string destPath = Path.Combine(updatesDir, safeName);
         string tmpPath = destPath + ".download";
 
-        using var resp = await SharedHttp.GetAsync(release.InstallerDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
-
-        long totalBytes = resp.Content.Headers.ContentLength ?? release.InstallerSizeBytes;
-        await using (var src = await resp.Content.ReadAsStreamAsync(ct))
-        await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        try
         {
-            byte[] buffer = new byte[81920];
-            long received = 0;
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
-                if (totalBytes > 0)
-                    progress?.Report(Math.Clamp((double)received / totalBytes, 0.0, 1.0));
-            }
-        }
+            using var resp = await SharedHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+            resp.EnsureSuccessStatusCode();
 
-        // Basic PE executable sanity check ('MZ' signature)
-        byte[] magic = new byte[2];
-        using (var check = File.OpenRead(tmpPath))
+            long totalBytes = resp.Content.Headers.ContentLength ?? release.InstallerSizeBytes;
+            await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+            await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                byte[] buffer = new byte[81920];
+                long received = 0;
+                int read;
+                while ((read = await src.ReadAsync(buffer, ct)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                    received += read;
+                    if (totalBytes > 0)
+                        progress?.Report(Math.Clamp((double)received / totalBytes, 0.0, 1.0));
+                }
+            }
+
+            // Basic PE executable sanity check ('MZ' signature)
+            byte[] magic = new byte[2];
+            using (var check = File.OpenRead(tmpPath))
+            {
+                if (check.Read(magic, 0, 2) != 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+                    throw new InvalidDataException("Downloaded update file is not a valid Windows installer executable.");
+            }
+
+            // Verify SHA-256 digest when published in the release notes
+            if (!string.IsNullOrWhiteSpace(release.ExpectedSha256))
+            {
+                string actual = ComputeSha256(tmpPath);
+                if (!string.Equals(actual, release.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Update checksum mismatch! Expected {release.ExpectedSha256}, got {actual}.");
+            }
+            else
+            {
+                AppLogger.Warn("Updater", $"Release {release.VersionTag} does not publish a SHA-256 digest in release notes.");
+            }
+
+            File.Move(tmpPath, destPath, overwrite: true);
+            progress?.Report(1.0);
+            return destPath;
+        }
+        catch
         {
-            if (check.Read(magic, 0, 2) != 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
-            {
-                File.Delete(tmpPath);
-                throw new InvalidDataException("Downloaded update file is not a valid Windows installer executable.");
-            }
+            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore cleanup */ }
+            throw;
         }
-
-        // Verify SHA-256 digest when published in the release notes
-        if (!string.IsNullOrWhiteSpace(release.ExpectedSha256))
-        {
-            string actual = ComputeSha256(tmpPath);
-            if (!string.Equals(actual, release.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(tmpPath);
-                throw new InvalidDataException($"Update checksum mismatch! Expected {release.ExpectedSha256}, got {actual}.");
-            }
-        }
-
-        File.Move(tmpPath, destPath, overwrite: true);
-        progress?.Report(1.0);
-        return destPath;
     }
 
     public static void LaunchInstallerAndExit(string installerPath, Action shutdownApp)
     {
+        if (!File.Exists(installerPath))
+            throw new FileNotFoundException("Downloaded installer could not be found.", installerPath);
+
         Process.Start(new ProcessStartInfo
         {
             FileName = installerPath,

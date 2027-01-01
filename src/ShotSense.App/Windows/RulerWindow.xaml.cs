@@ -5,10 +5,12 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using ShotSense.App.Rendering;
+using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Effects;
 using ShotSense.Core.Native;
 using ShotSense.Core.Physics;
+using ShotSense.Core.Settings;
 
 namespace ShotSense.App.Windows;
 
@@ -16,6 +18,7 @@ public partial class RulerWindow : Window
 {
     private readonly CaptureFrame _snapshot;
     private readonly Win32Native.RECT _virtualBounds;
+    private readonly AppSettings? _settings;
     private double _dpiX = 1.0;
     private double _dpiY = 1.0;
     private bool _vertical;
@@ -26,14 +29,17 @@ public partial class RulerWindow : Window
     private System.Windows.Point _caliperEnd;
     private string _lastMeasurement = "520 px";
 
-    public RulerWindow(CaptureFrame snapshot, Win32Native.RECT virtualBounds)
+    public RulerWindow(CaptureFrame snapshot, Win32Native.RECT virtualBounds, AppSettings? settings = null)
     {
         InitializeComponent();
         _snapshot = snapshot;
         _virtualBounds = virtualBounds;
+        _settings = settings;
 
         Loaded += (_, _) =>
         {
+            if (_settings is not null)
+                WindowBackdropService.SetExcludedFromCapture(this, _settings.ExcludeOwnUiFromCapture);
             var src = PresentationSource.FromVisual(this);
             if (src?.CompositionTarget is not null)
             {
@@ -57,27 +63,34 @@ public partial class RulerWindow : Window
     private void DrawTicks()
     {
         TicksCanvas.Children.Clear();
-        double len = _vertical ? RulerBar.Height : RulerBar.Width;
+        double outerDipLen = _vertical ? RulerBar.Height : RulerBar.Width;
+        double dipLen = Math.Max(40, outerDipLen - 20);
+        double scale = _vertical ? _dpiY : _dpiX;
+        if (scale <= 0) scale = 1.0;
+        int totalOuterPx = (int)Math.Round(outerDipLen * scale);
+        int tickPxMax = (int)Math.Floor(dipLen * scale);
         var minor = (System.Windows.Media.Brush)FindResource("Brush.TextMuted");
         var major = (System.Windows.Media.Brush)FindResource("Brush.Accent");
         var textBrush = (System.Windows.Media.Brush)FindResource("Brush.TextPrimary");
 
-        for (int p = 0; p <= (int)len; p += 10)
+        // Render tick marks & labels in exact physical pixels inset cleanly inside rounded corners
+        for (int px = 0; px <= tickPxMax; px += 10)
         {
-            bool is50 = p % 50 == 0;
-            bool is100 = p % 100 == 0;
-            double tickLen = is100 ? 22 : (is50 ? 15 : 8);
+            double pos = px / scale;
+            bool is50 = px % 50 == 0;
+            bool is100 = px % 100 == 0;
+            double tickLen = is100 ? 18 : (is50 ? 12 : 7);
 
             var line = _vertical
-                ? new Line { X1 = 0, Y1 = p, X2 = tickLen, Y2 = p, Stroke = is50 ? major : minor, StrokeThickness = is50 ? 1.4 : 1 }
-                : new Line { X1 = p, Y1 = 0, X2 = p, Y2 = tickLen, Stroke = is50 ? major : minor, StrokeThickness = is50 ? 1.4 : 1 };
+                ? new Line { X1 = 0, Y1 = pos, X2 = tickLen, Y2 = pos, Stroke = is50 ? major : minor, StrokeThickness = is50 ? 1.4 : 1 }
+                : new Line { X1 = pos, Y1 = 0, X2 = pos, Y2 = tickLen, Stroke = is50 ? major : minor, StrokeThickness = is50 ? 1.4 : 1 };
             TicksCanvas.Children.Add(line);
 
-            if (is50 && p > 0 && p < len - 18)
+            if (is50 && px > 0 && pos < dipLen - 16)
             {
                 var lbl = new TextBlock
                 {
-                    Text = p.ToString(CultureInfo.InvariantCulture),
+                    Text = px.ToString(CultureInfo.InvariantCulture),
                     Foreground = textBrush,
                     FontFamily = (System.Windows.Media.FontFamily)FindResource("Font.Mono"),
                     FontSize = 9.5
@@ -85,18 +98,18 @@ public partial class RulerWindow : Window
                 if (_vertical)
                 {
                     Canvas.SetLeft(lbl, tickLen + 4);
-                    Canvas.SetTop(lbl, p - 6);
+                    Canvas.SetTop(lbl, pos - 6);
                 }
                 else
                 {
-                    Canvas.SetLeft(lbl, p - 8);
-                    Canvas.SetTop(lbl, tickLen + 2);
+                    Canvas.SetLeft(lbl, pos - 8);
+                    Canvas.SetTop(lbl, tickLen + 1);
                 }
                 TicksCanvas.Children.Add(lbl);
             }
         }
 
-        RulerReadout.Text = $"{Math.Round(len * (_vertical ? _dpiY : _dpiX))} px";
+        RulerReadout.Text = $"{totalOuterPx} px";
     }
 
     private void OnRulerBarDown(object sender, MouseButtonEventArgs e)
@@ -219,13 +232,18 @@ public partial class RulerWindow : Window
         _vertical = !_vertical;
         RulerBar.Width = _vertical ? 175 : 520;
         RulerBar.Height = _vertical ? 520 : 74;
+        double nx = Math.Clamp(Canvas.GetLeft(RulerBar), 0, Math.Max(0, Width - RulerBar.Width));
+        double ny = Math.Clamp(Canvas.GetTop(RulerBar), 0, Math.Max(0, Height - RulerBar.Height));
+        Canvas.SetLeft(RulerBar, nx);
+        Canvas.SetTop(RulerBar, ny);
         DrawTicks();
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
-        System.Windows.Clipboard.SetText(_lastMeasurement);
-        RulerReadout.Text = $"Copied: {_lastMeasurement}";
+        RulerReadout.Text = FrameBitmapBridge.TryCopyText(_lastMeasurement)
+            ? $"Copied: {_lastMeasurement}"
+            : "Clipboard busy — try again";
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
@@ -248,4 +266,17 @@ public partial class RulerWindow : Window
         }
         return false;
     }
+
+    internal void TestRotate() => OnRotateClick(this, new RoutedEventArgs());
+    internal void TestSetCaliper(System.Windows.Point start, System.Windows.Point end)
+    {
+        _caliperStart = start;
+        _caliperEnd = end;
+        UpdateCaliperVisuals();
+    }
+    internal bool TestIsVertical => _vertical;
+    internal string TestLastMeasurement => _lastMeasurement;
+    internal double TestDpiX => _dpiX;
+    internal double TestDpiY => _dpiY;
+    internal int TestTickCount => TicksCanvas.Children.OfType<Line>().Count();
 }

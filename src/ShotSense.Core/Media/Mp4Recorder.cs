@@ -1,4 +1,5 @@
 using ShotSense.Core.Capture;
+using ShotSense.Core.Diagnostics;
 using ShotSense.Core.Native;
 
 namespace ShotSense.Core.Media;
@@ -53,7 +54,14 @@ public sealed unsafe class Mp4Recorder : IDisposable
 
         int hr = MediaFoundationNative.MFStartup(MediaFoundationNative.MF_VERSION, MediaFoundationNative.MFSTARTUP_FULL);
         if (hr < 0)
+        {
+            if (_coInitialized)
+            {
+                MediaFoundationNative.CoUninitialize();
+                _coInitialized = false;
+            }
             throw new InvalidOperationException($"MFStartup failed (0x{hr:X8}).");
+        }
         _mfStarted = true;
 
         nint attrs = 0;
@@ -139,9 +147,14 @@ public sealed unsafe class Mp4Recorder : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_finalized) throw new InvalidOperationException("Mp4Recorder has already been finalized.");
 
-        CaptureFrame source = (frame.Width == _width && frame.Height == _height)
-            ? frame
-            : frame.Resize(_width, _height);
+        // Preserve exact 1:1 sharpness when region width/height only differed by 1px for H.264 even-dimension alignment
+        CaptureFrame source;
+        if (frame.Width == _width && frame.Height == _height)
+            source = frame;
+        else if (frame.Width >= _width && frame.Height >= _height && (frame.Width - _width) <= 1 && (frame.Height - _height) <= 1)
+            source = frame.Crop(0, 0, _width, _height);
+        else
+            source = frame.Resize(_width, _height);
 
         uint bufferBytes = (uint)(_width * _height * 4);
         nint mediaBuffer = 0;
@@ -215,9 +228,9 @@ public sealed unsafe class Mp4Recorder : IDisposable
             if (!_finalized && _sinkWriter != 0 && _frameIndex > 0)
                 MediaFoundationNative.SinkWriter_Finalize(_sinkWriter);
         }
-        catch
+        catch (Exception ex)
         {
-            // Swallow finalization errors during disposal
+            AppLogger.Warn("MP4", $"Finalization during disposal failed: {ex.Message}");
         }
 
         DxgiNative.SafeRelease(ref _sinkWriter);

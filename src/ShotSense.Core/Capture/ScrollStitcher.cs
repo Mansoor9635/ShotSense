@@ -39,20 +39,22 @@ public sealed class ScrollStitcher
         _denseCols = Math.Clamp(denseCols, 48, 256);
         _currentHeight = firstFrame.Height;
         _usedBytes = firstFrame.Stride * firstFrame.Height;
-        // Preallocate 3x capacity using a flat doubling byte[] + BlockCopy (~50-100x faster than List<byte>.Add!)
-        _compositeBuffer = new byte[checked(_usedBytes * 3)];
+        // Preallocate bounded extra headroom using flat doubling byte[] + BlockCopy (~50-100x faster than List<byte>.Add)
+        long initialCapacity = Math.Min(Math.Max((long)_usedBytes * 2L, (long)_usedBytes + 4L * 1024 * 1024), (long)_usedBytes + 64L * 1024 * 1024);
+        initialCapacity = Math.Min(initialCapacity, Array.MaxLength);
+        _compositeBuffer = new byte[(int)initialCapacity];
         Buffer.BlockCopy(firstFrame.Pixels, 0, _compositeBuffer, 0, _usedBytes);
         _lastFrame = firstFrame.Clone();
         FrameCount = 1;
     }
 
-    private void EnsureCapacity(int requiredBytes)
+    private void EnsureCapacity(long requiredBytes)
     {
         if (requiredBytes <= _compositeBuffer.Length) return;
-        long doubled = (long)_compositeBuffer.Length * 2L;
-        long capped = Math.Min(Math.Max((long)requiredBytes, doubled), Array.MaxLength);
         if (requiredBytes > Array.MaxLength)
             throw new InvalidOperationException("Scrolling screenshot exceeded maximum in-memory buffer size.");
+        long doubled = (long)_compositeBuffer.Length * 2L;
+        long capped = Math.Min(Math.Max(requiredBytes, doubled), Array.MaxLength);
         Array.Resize(ref _compositeBuffer, (int)capped);
     }
 
@@ -104,15 +106,16 @@ public sealed class ScrollStitcher
         double bestScore = double.MaxValue;
         double secondBestScore = double.MaxValue;
 
-        // Coarse pass (step 2) recording distinct scores so repeating patterns cannot silently produce false seams
-        var coarseScores = new List<(int Offset, double Score)>(Math.Max(16, (maxOffset - minOffset) / 2 + 2));
-        for (int dy = minOffset; dy <= maxOffset; dy += 2)
+        // Exhaustive 1px pass using fast row stride so odd-pixel high-frequency seams (fine text, code, 1px lines)
+        // are NEVER missed by a step-2 coarse grid!
+        var offsetScores = new List<(int Offset, double Score)>(Math.Max(16, maxOffset - minOffset + 1));
+        for (int dy = minOffset; dy <= maxOffset; dy++)
         {
             int overlap = contentHeight - dy;
             if (overlap < minOverlap) break;
 
-            double score = EvaluateOffset(prevSig, nextSig, cols, contentTop, dy, overlap);
-            coarseScores.Add((dy, score));
+            double score = EvaluateOffset(prevSig, nextSig, cols, contentTop, dy, overlap, maxSampleRows: 24);
+            offsetScores.Add((dy, score));
             if (score < bestScore)
             {
                 bestScore = score;
@@ -120,26 +123,30 @@ public sealed class ScrollStitcher
             }
         }
 
-        // Fine refinement around bestOffset
+        // Dense 42-row fine verification around bestOffset ± 3
         int fineStart = Math.Max(minOffset, bestOffset - 3);
         int fineEnd = Math.Min(maxOffset, bestOffset + 3);
+        double denseBest = double.MaxValue;
+        int denseOffset = bestOffset;
         for (int dy = fineStart; dy <= fineEnd; dy++)
         {
             int overlap = contentHeight - dy;
             if (overlap < minOverlap) continue;
 
-            double score = EvaluateOffset(prevSig, nextSig, cols, contentTop, dy, overlap);
-            if (score < bestScore)
+            double score = EvaluateOffset(prevSig, nextSig, cols, contentTop, dy, overlap, maxSampleRows: 42);
+            if (score < denseBest)
             {
-                bestScore = score;
-                bestOffset = dy;
+                denseBest = score;
+                denseOffset = dy;
             }
         }
+        bestScore = denseBest;
+        bestOffset = denseOffset;
 
         // Find best competing offset separated from the true seam peak by at least 6 px
-        for (int i = 0; i < coarseScores.Count; i++)
+        for (int i = 0; i < offsetScores.Count; i++)
         {
-            var entry = coarseScores[i];
+            var entry = offsetScores[i];
             if (Math.Abs(entry.Offset - bestOffset) >= 6 && entry.Score < secondBestScore)
                 secondBestScore = entry.Score;
         }
@@ -166,8 +173,10 @@ public sealed class ScrollStitcher
             return new ScrollStitchResult(false, 0, _currentHeight, confidence);
 
         int replaceFooterOffset = _currentHeight - stickyBottom;
-        int sourceStartRow = contentBottom - appendRows;
-        int appendBytes = appendRows * _stride;
+        // Exact non-sticky seam boundary: row (h - stickyBottom - 1) of prev matches row (h - stickyBottom - 1 - bestOffset) of next,
+        // so the exact first unseen row in nextFrame is (h - stickyBottom) - appendRows (avoids 2px seam duplication!).
+        int sourceStartRow = Math.Max(0, (h - stickyBottom) - appendRows);
+        long appendBytes = (long)appendRows * _stride;
 
         // Replace sticky footer cleanly using direct BlockCopy (O(rows), zero per-byte overhead)
         if (stickyBottom > 0)
@@ -176,19 +185,19 @@ public sealed class ScrollStitcher
             _currentHeight = replaceFooterOffset;
         }
 
-        int footerBytes = stickyBottom > 0 ? stickyBottom * _stride : 0;
-        EnsureCapacity(_usedBytes + appendBytes + footerBytes);
+        long footerBytes = stickyBottom > 0 ? (long)stickyBottom * _stride : 0L;
+        EnsureCapacity((long)_usedBytes + appendBytes + footerBytes);
 
         int srcByteStart = sourceStartRow * _stride;
-        Buffer.BlockCopy(nextFrame.Pixels, srcByteStart, _compositeBuffer, _usedBytes, appendBytes);
-        _usedBytes += appendBytes;
+        Buffer.BlockCopy(nextFrame.Pixels, srcByteStart, _compositeBuffer, _usedBytes, (int)appendBytes);
+        _usedBytes += (int)appendBytes;
         _currentHeight += appendRows;
 
         if (stickyBottom > 0)
         {
             int footerStart = (h - stickyBottom) * _stride;
-            Buffer.BlockCopy(nextFrame.Pixels, footerStart, _compositeBuffer, _usedBytes, footerBytes);
-            _usedBytes += footerBytes;
+            Buffer.BlockCopy(nextFrame.Pixels, footerStart, _compositeBuffer, _usedBytes, (int)footerBytes);
+            _usedBytes += (int)footerBytes;
             _currentHeight += stickyBottom;
         }
 
@@ -272,9 +281,9 @@ public sealed class ScrollStitcher
         return sig;
     }
 
-    private static double EvaluateOffset(float[] prevSig, float[] nextSig, int cols, int contentTop, int dy, int overlap)
+    private static double EvaluateOffset(float[] prevSig, float[] nextSig, int cols, int contentTop, int dy, int overlap, int maxSampleRows = 42)
     {
-        int rowStep = Math.Max(1, overlap / 42);
+        int rowStep = Math.Max(1, overlap / Math.Max(8, maxSampleRows));
         int rowWidth = cols * 2;
         double totalDiff = 0;
         double totalWeight = 0;

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using ShotSense.App.Rendering;
 using ShotSense.App.Services;
 using ShotSense.Core.Capture;
 using ShotSense.Core.Ocr;
@@ -130,8 +131,7 @@ public partial class OcrResultWindow : Window
     private void OnCopySelectedClick(object sender, RoutedEventArgs e)
     {
         if (ResultTextBox.SelectionLength == 0) return;
-        System.Windows.Clipboard.SetText(ResultTextBox.SelectedText);
-        StatusText.Text = "Copied selection";
+        StatusText.Text = FrameBitmapBridge.TryCopyText(ResultTextBox.SelectedText) ? "Copied selection" : "Clipboard busy — try again";
     }
 
     private void OnClearClick(object sender, RoutedEventArgs e)
@@ -176,8 +176,7 @@ public partial class OcrResultWindow : Window
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(ResultTextBox.Text)) return;
-        System.Windows.Clipboard.SetText(ResultTextBox.Text);
-        StatusText.Text = "Copied all text";
+        StatusText.Text = FrameBitmapBridge.TryCopyText(ResultTextBox.Text) ? "Copied all text" : "Clipboard busy — try again";
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e)
@@ -197,6 +196,20 @@ public partial class OcrResultWindow : Window
     }
 
     private void OnOpenImageClick(object sender, RoutedEventArgs e) => _onOpenInStudio?.Invoke(_frame);
-    private void OnDrag(object sender, MouseButtonEventArgs e) => DragMove();
+    private void OnDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    internal Task TestRetryAsync() => RetryInternalAsync();
+    private async Task RetryInternalAsync()
+    {
+        string? tag = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        var result = await OcrService.RecognizeAsync(_frame, tag, _settings.ActiveOcrProfile.Mode);
+        ApplyResult(result);
+    }
+    internal void TestFindNext() => OnFindNextClick(this, new RoutedEventArgs());
+    internal void TestClear() => OnClearClick(this, new RoutedEventArgs());
+    internal void TestTogglePreview() => OnTogglePreviewClick(this, new RoutedEventArgs());
 }

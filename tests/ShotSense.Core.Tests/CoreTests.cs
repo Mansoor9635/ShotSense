@@ -1235,4 +1235,202 @@ public class OcrAndSettingsTests
             if (File.Exists(tempJson)) File.Delete(tempJson);
         }
     }
+
+    [Fact]
+    public void ScrollStitcher_ZeroSeamDuplication_ExactRowIdentity()
+    {
+        // Encode unique non-repeating color signature into every single row so any duplicated or skipped row fails immediately!
+        const int w = 240;
+        const int totalH = 520;
+        const int viewH = 240;
+        var full = new CaptureFrame(w, totalH);
+        for (int y = 0; y < totalH; y++)
+        {
+            byte r = (byte)((y * 37 + 13) % 256);
+            byte g = (byte)((y * 71 + 97) % 256);
+            byte b = (byte)((y * 19 + 211) % 256);
+            for (int x = 0; x < w; x++)
+            {
+                // Add horizontal edge energy so correlation peaks cleanly
+                byte stripe = (byte)(((x / 8) & 1) == 0 ? 0 : 40);
+                full.SetPixel(x, y, (byte)((b + stripe) % 256), (byte)((g + stripe) % 256), (byte)((r + stripe) % 256), 255);
+            }
+        }
+
+        var stitcher = new ScrollStitcher(full.Crop(0, 0, w, viewH));
+        var r1 = stitcher.TryAppend(full.Crop(0, 73, w, viewH));  // odd scroll step
+        var r2 = stitcher.TryAppend(full.Crop(0, 173, w, viewH)); // even +100 scroll step
+        var r3 = stitcher.TryAppend(full.Crop(0, 280, w, viewH)); // exact end
+        Assert.True(r1.Appended, $"r1 failed: {r1}");
+        Assert.True(r2.Appended, $"r2 failed: {r2}");
+        Assert.True(r3.Appended, $"r3 failed: {r3}");
+        Assert.Equal(73, r1.DetectedOffsetY);
+        Assert.Equal(100, r2.DetectedOffsetY);
+        Assert.Equal(107, r3.DetectedOffsetY);
+
+        var stitched = stitcher.BuildResult();
+        Assert.Equal(totalH, stitched.Height);
+        Assert.Equal(w, stitched.Width);
+
+        long totalAbsDiff = 0;
+        for (int y = 0; y < totalH; y++)
+            for (int x = 0; x < w; x++)
+            {
+                var a = full.GetPixel(x, y);
+                var b = stitched.GetPixel(x, y);
+                totalAbsDiff += Math.Abs(a.B - b.B) + Math.Abs(a.G - b.G) + Math.Abs(a.R - b.R);
+            }
+        Assert.Equal(0, totalAbsDiff);
+    }
+
+    [Fact]
+    public void PixelEffects_OutOfBoundsBlurAndPixelate_DoNotModifyEdgePixels()
+    {
+        var frame = new CaptureFrame(40, 40);
+        for (int y = 0; y < 40; y++)
+            for (int x = 0; x < 40; x++)
+                frame.SetPixel(x, y, (byte)(x * 6), (byte)(y * 6), 120, 255);
+        var before = frame.Clone();
+
+        PixelEffects.ApplyRegionBlurInPlace(frame, 100, 10, 20, 20, 12);
+        PixelEffects.ApplyRegionPixelateInPlace(frame, -30, 10, 10, 20, 8);
+        PixelEffects.ApplySolidRedactInPlace(frame, 10, 60, 20, 20);
+        Assert.Equal(before.Pixels, frame.Pixels);
+    }
+
+    [Fact]
+    public async Task CaptureRecoveryStore_ConcurrentSaves_NeverCorruptOrLoseCapture()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"shotsense_race_{Guid.NewGuid():N}");
+        try
+        {
+            var tasks = Enumerable.Range(1, 16).Select(i => Task.Run(() =>
+            {
+                var f = new CaptureFrame(32, 32);
+                for (int y = 0; y < 32; y++)
+                    for (int x = 0; x < 32; x++)
+                        f.SetPixel(x, y, (byte)i, (byte)(i * 2), (byte)(i * 3), 255);
+                CaptureRecoveryStore.SaveSync(f, $"Frame-{i}", tempDir);
+                var loaded = CaptureRecoveryStore.TryLoadLast(tempDir);
+                Assert.NotNull(loaded);
+                Assert.Equal(32, loaded!.Value.Frame.Width);
+                Assert.Equal(32 * 32 * 4, loaded.Value.Frame.Pixels.Length);
+            })).ToArray();
+            await Task.WhenAll(tasks);
+
+            var finalLoaded = CaptureRecoveryStore.TryLoadLast(tempDir);
+            Assert.NotNull(finalLoaded);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OcrService_BlackoutRedaction_CannotRecoverHiddenText()
+    {
+        if (OcrService.GetAvailableLanguages().Count == 0)
+            return;
+
+        var frame = RenderTextWithGdi("SECRET4291", 420, 120);
+        // Baseline: OCR reads text before redaction
+        var before = await OcrService.RecognizeAsync(frame, "en-US", OcrQualityMode.Max);
+        Assert.Contains("SECRET", before.FullText, StringComparison.OrdinalIgnoreCase);
+
+        // Permanently scrub text region with opaque blackout
+        PixelEffects.ApplySolidRedactInPlace(frame, 0, 0, 420, 120, 0, 0, 0, 255);
+        var after = await OcrService.RecognizeAsync(frame, "en-US", OcrQualityMode.Max);
+        Assert.DoesNotContain("SECRET", after.FullText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("4291", after.FullText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UpdateService_DownloadAndVerifyInstaller_RejectsNonHttpsAndUntrustedHost()
+    {
+        var httpRel = new UpdateReleaseInfo("v9.9.9", "9.9.9", "", "", "ShotSense-Setup-9.9.9.exe", "http://github.com/Mansoor9635/ShotSense/releases/download/v9.9.9/ShotSense-Setup-9.9.9.exe", 1024, null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => UpdateService.DownloadAndVerifyInstallerAsync(httpRel));
+
+        var untrustedRel = new UpdateReleaseInfo("v9.9.9", "9.9.9", "", "", "ShotSense-Setup-9.9.9.exe", "https://evil.example.com/ShotSense-Setup-9.9.9.exe", 1024, null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => UpdateService.DownloadAndVerifyInstallerAsync(untrustedRel));
+    }
+
+    [Fact]
+    public void MediaLibraryHelper_ReadDimensions_ParsesTiffAndWebpHeaders()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"shotsense_hdr_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // Minimal little-endian TIFF with IFD entries for Width=1024 (tag 256) & Height=768 (tag 257)
+            string tifPath = Path.Combine(dir, "sample.tif");
+            byte[] tif = new byte[8 + 2 + 24 + 4];
+            tif[0] = (byte)'I'; tif[1] = (byte)'I'; tif[2] = 42; tif[3] = 0;
+            BitConverter.GetBytes((uint)8).CopyTo(tif, 4);
+            BitConverter.GetBytes((ushort)2).CopyTo(tif, 8);
+            // Tag 256, SHORT(3), count=1, val=1024
+            BitConverter.GetBytes((ushort)256).CopyTo(tif, 10);
+            BitConverter.GetBytes((ushort)3).CopyTo(tif, 12);
+            BitConverter.GetBytes((uint)1).CopyTo(tif, 14);
+            BitConverter.GetBytes((ushort)1024).CopyTo(tif, 18);
+            // Tag 257, SHORT(3), count=1, val=768
+            BitConverter.GetBytes((ushort)257).CopyTo(tif, 22);
+            BitConverter.GetBytes((ushort)3).CopyTo(tif, 24);
+            BitConverter.GetBytes((uint)1).CopyTo(tif, 26);
+            BitConverter.GetBytes((ushort)768).CopyTo(tif, 30);
+            File.WriteAllBytes(tifPath, tif);
+            Assert.Equal((1024, 768), MediaLibraryHelper.ReadImageDimensions(tifPath));
+
+            // Minimal WebP VP8X header: 1920x1080 => stored minus 1 (1919, 1079)
+            string webpPath = Path.Combine(dir, "sample.webp");
+            byte[] webp = new byte[30];
+            System.Text.Encoding.ASCII.GetBytes("RIFF").CopyTo(webp, 0);
+            System.Text.Encoding.ASCII.GetBytes("WEBPVP8X").CopyTo(webp, 8);
+            webp[24] = 1919 & 0xFF; webp[25] = (1919 >> 8) & 0xFF; webp[26] = 0;
+            webp[27] = 1079 & 0xFF; webp[28] = (1079 >> 8) & 0xFF; webp[29] = 0;
+            File.WriteAllBytes(webpPath, webp);
+            Assert.Equal((1920, 1080), MediaLibraryHelper.ReadImageDimensions(webpPath));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GifEncoder_ExceedsMaxDimensions_ThrowsCleanly()
+    {
+        var oversized = new CaptureFrame(65536, 1);
+        using var ms = new MemoryStream();
+        Assert.Throws<ArgumentOutOfRangeException>(() => GifEncoder.Encode(ms, [new(oversized, 10)]));
+    }
+
+    [Fact]
+    public void CaptureFrame_FidelityBenchmark_ExactCropCheckerboardAndHdrLut()
+    {
+        // 1px checkerboard preserved bit-exact through Clone + Crop
+        var src = new CaptureFrame(64, 64);
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++)
+            {
+                byte v = ((x + y) & 1) == 0 ? (byte)0 : (byte)255;
+                src.SetPixel(x, y, v, v, v, 255);
+            }
+        var cropped = src.Clone().Crop(17, 23, 19, 13);
+        Assert.Equal(19, cropped.Width);
+        Assert.Equal(13, cropped.Height);
+        for (int y = 0; y < 13; y++)
+            for (int x = 0; x < 19; x++)
+                Assert.Equal(src.GetPixel(17 + x, 23 + y), cropped.GetPixel(x, y));
+
+        // Exact FP16 scRGB -> sRGB LUT checkpoints
+        ushort halfZero = BitConverter.HalfToUInt16Bits((Half)0.0f);
+        ushort halfMid = BitConverter.HalfToUInt16Bits((Half)0.5f);
+        ushort halfOne = BitConverter.HalfToUInt16Bits((Half)1.0f);
+        ushort halfHdr = BitConverter.HalfToUInt16Bits((Half)3.0f);
+        Assert.Equal(0, CaptureFrame.HalfLinearToSrgbByte(halfZero));
+        Assert.InRange(CaptureFrame.HalfLinearToSrgbByte(halfMid), 187, 189); // true sRGB 0.5 linear = 188
+        Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(halfOne));
+        Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(halfHdr));
+    }
 }

@@ -8,6 +8,7 @@ namespace ShotSense.Core.Native;
 /// </summary>
 public static unsafe class DxgiNative
 {
+    public const int D3D_DRIVER_TYPE_UNKNOWN = 0;
     public const int D3D_DRIVER_TYPE_HARDWARE = 1;
     public const uint D3D11_CREATE_DEVICE_BGRA_SUPPORT = 0x20;
     public const uint D3D11_SDK_VERSION = 7;
@@ -22,6 +23,7 @@ public static unsafe class DxgiNative
     public const int D3D11_MAP_READ = 1;
     public const int DXGI_FORMAT_R16G16B16A16_FLOAT = 10;
     public const int DXGI_FORMAT_B8G8R8A8_UNORM = 87;
+    public const int DXGI_FORMAT_B8G8R8X8_UNORM = 88;
 
     public const int DXGI_ERROR_NOT_FOUND = unchecked((int)0x887A0002);
     public const int DXGI_ERROR_WAIT_TIMEOUT = unchecked((int)0x887A0027);

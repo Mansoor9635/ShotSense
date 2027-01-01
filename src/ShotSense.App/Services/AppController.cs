@@ -105,7 +105,8 @@ public sealed class AppController : IDisposable
                 ApplyCaptureExclusionToAllWindows();
                 SyncQuickBubble();
                 _toasts.Show("Preferences saved", "Settings and global shortcuts updated.");
-            });
+            },
+            RenameRecentEntry);
 
         InitTrayIcon();
         RegisterHotkeyHost();
@@ -257,8 +258,16 @@ public sealed class AppController : IDisposable
         menu.Items.Add(MakeTrayItem("Check for Updates...", null, () => { ShowHub(); _ = CheckForUpdatesFromTrayAsync(); }));
         menu.Items.Add(MakeTrayItem("Open Captures Folder", null, () =>
         {
-            Directory.CreateDirectory(_settings.SaveFolder);
-            Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
+            try
+            {
+                Directory.CreateDirectory(_settings.SaveFolder);
+                Process.Start(new ProcessStartInfo("explorer.exe", _settings.SaveFolder) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Tray", $"Failed opening captures folder: {ex.Message}");
+                _toasts.Show("Could not open folder", ex.Message, ToastKind.Warning);
+            }
         }));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeTrayItem("Exit ShotSense", null, () => System.Windows.Application.Current.Shutdown()));
@@ -329,7 +338,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.3.0";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.4.0";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -507,8 +516,16 @@ public sealed class AppController : IDisposable
             _settings.RememberExternalFile(full);
             _settings.Save();
             AddRecentEntry(full, "MP4", null);
-            Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
-            _toasts.Show("Opened video", Path.GetFileName(full), ToastKind.Info, durationMs: 2200);
+            try
+            {
+                Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
+                _toasts.Show("Opened video", Path.GetFileName(full), ToastKind.Info, durationMs: 2200);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Media", $"Failed opening video {full}: {ex.Message}");
+                _toasts.Show("Could not open video", ex.Message, ToastKind.Warning, durationMs: 3200);
+            }
         }
         else
         {
@@ -611,12 +628,13 @@ public sealed class AppController : IDisposable
                 case "Copy":
                 {
                     var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
-                    FrameBitmapBridge.CopyToClipboard(scaled);
+                    if (!FrameBitmapBridge.TryCopyToClipboard(scaled, out string? clipErr))
+                        _toasts.Show("Clipboard busy", clipErr ?? "Could not copy image.", ToastKind.Warning);
                     if (_settings.CopyAutoSaves)
                     {
-                        _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: true);
+                        _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: clipErr is null);
                     }
-                    else
+                    else if (clipErr is null)
                     {
                         _hub?.SetStatus($"Copied {scaled.PixelWidth}×{scaled.PixelHeight} ({_settings.ActiveResolutionProfile.ShortLabel})");
                         _toasts.Show("Copied to clipboard", $"{scaled.PixelWidth}×{scaled.PixelHeight} px · {_settings.ActiveResolutionProfile.ShortLabel}");
@@ -627,9 +645,8 @@ public sealed class AppController : IDisposable
                 case "Save":
                 {
                     var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
-                    if (_settings.AutoCopyToClipboard)
-                        FrameBitmapBridge.CopyToClipboard(scaled);
-                    _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: _settings.AutoCopyToClipboard);
+                    bool copied = _settings.AutoCopyToClipboard && FrameBitmapBridge.TryCopyToClipboard(scaled, out _);
+                    _ = SaveCaptureAsync(scaled, "Shot", alsoCopied: copied);
                     break;
                 }
 
@@ -637,9 +654,8 @@ public sealed class AppController : IDisposable
                 {
                     var scaled = ApplyResolutionTarget(res.FlattenedBitmap, res.ScreenRect, isFullScreen: false);
                     PinBitmap(scaled, $"Pin {scaled.PixelWidth}×{scaled.PixelHeight}");
-                    if (_settings.AutoCopyToClipboard)
-                        FrameBitmapBridge.CopyToClipboard(scaled);
-                    _toasts.Show("Pinned above windows", _settings.AutoCopyToClipboard ? $"{scaled.PixelWidth}×{scaled.PixelHeight} px · copied" : $"{scaled.PixelWidth}×{scaled.PixelHeight} px");
+                    bool copied = _settings.AutoCopyToClipboard && FrameBitmapBridge.TryCopyToClipboard(scaled, out _);
+                    _toasts.Show("Pinned above windows", copied ? $"{scaled.PixelWidth}×{scaled.PixelHeight} px · copied" : $"{scaled.PixelWidth}×{scaled.PixelHeight} px");
                     break;
                 }
 
@@ -669,9 +685,8 @@ public sealed class AppController : IDisposable
                 var mon = DisplayTopology.GetMonitorInfoForPoint(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
                 bmp = FrameBitmapBridge.RetagDpi(bmp, mon.DpiScaleX * 96.0, mon.DpiScaleY * 96.0);
             }
-            if (_settings.AutoCopyToClipboard)
-                FrameBitmapBridge.CopyToClipboard(bmp);
-            _ = SaveCaptureAsync(bmp, "Full", alsoCopied: _settings.AutoCopyToClipboard);
+            bool copied = _settings.AutoCopyToClipboard && FrameBitmapBridge.TryCopyToClipboard(bmp, out _);
+            _ = SaveCaptureAsync(bmp, "Full", alsoCopied: copied);
         });
     }
 
@@ -685,9 +700,8 @@ public sealed class AppController : IDisposable
             var scaled = FrameBitmapBridge.FromBitmapSource(bmp).Resize(tw, th);
             bmp = FrameBitmapBridge.ToBitmapSource(scaled);
         }
-        if (_settings.AutoCopyToClipboard)
-            FrameBitmapBridge.CopyToClipboard(bmp);
-        _ = SaveCaptureAsync(bmp, "Full", alsoCopied: _settings.AutoCopyToClipboard);
+        bool copied = _settings.AutoCopyToClipboard && FrameBitmapBridge.TryCopyToClipboard(bmp, out _);
+        _ = SaveCaptureAsync(bmp, "Full", alsoCopied: copied);
     }
 
     private CaptureFrame ApplyResolutionTarget(CaptureFrame frame, Win32Native.RECT sourceRect, bool isFullScreen)
@@ -722,7 +736,7 @@ public sealed class AppController : IDisposable
         if (_captureInProgress) return;
         await PrepareDesktopSnapshotAsync((frame, bounds, _) =>
         {
-            var ruler = new RulerWindow(frame, bounds);
+            var ruler = new RulerWindow(frame, bounds, _settings);
             ruler.ShowDialog();
         });
     }
@@ -902,7 +916,17 @@ public sealed class AppController : IDisposable
             _ => "PNG"
         };
 
-        await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path, profile.JpegQuality));
+        try
+        {
+            await Task.Run(() => FrameBitmapBridge.SaveBitmap(bitmap, path, profile.JpegQuality));
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Save", $"Failed saving capture to {path}", ex);
+            _toasts.Show("Save failed", ex.Message, ToastKind.Warning, durationMs: 4200);
+            _hub?.SetStatus($"Save failed: {ex.Message}");
+            return;
+        }
         AddRecentEntry(path, kind, thumb);
         string name = Path.GetFileName(path);
         string resLabel = _settings.ActiveResolutionProfile.ShortLabel;
@@ -984,14 +1008,37 @@ public sealed class AppController : IDisposable
         }
     }
 
+    private void RenameRecentEntry(string oldPath, string newPath)
+    {
+        int idx = _recent.FindIndex(r => string.Equals(r.FilePath, oldPath, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            var cur = _recent[idx];
+            _recent[idx] = cur with { FilePath = newPath };
+            _hub?.RefreshRecentStrip(_recent);
+        }
+        int extIdx = _settings.OpenedExternalFiles.FindIndex(p => string.Equals(p, oldPath, StringComparison.OrdinalIgnoreCase));
+        if (extIdx >= 0)
+        {
+            _settings.OpenedExternalFiles[extIdx] = newPath;
+            _settings.Save();
+        }
+    }
+
     private void CopyRecentFile(string path)
     {
         var bmp = LoadBitmapUnlocked(path);
         if (bmp is not null)
         {
-            FrameBitmapBridge.CopyToClipboard(bmp);
-            _hub?.SetStatus($"Copied {Path.GetFileName(path)} to clipboard.");
-            _toasts.Show("Copied to clipboard", Path.GetFileName(path), ToastKind.Success, durationMs: 2200);
+            if (FrameBitmapBridge.TryCopyToClipboard(bmp, out string? err))
+            {
+                _hub?.SetStatus($"Copied {Path.GetFileName(path)} to clipboard.");
+                _toasts.Show("Copied to clipboard", Path.GetFileName(path), ToastKind.Success, durationMs: 2200);
+            }
+            else
+            {
+                _toasts.Show("Clipboard busy", err ?? "Could not copy image.", ToastKind.Warning, durationMs: 3000);
+            }
         }
     }
 
@@ -1004,9 +1051,9 @@ public sealed class AppController : IDisposable
             ?? new RecentCaptureEntry(path, Path.GetExtension(path).TrimStart('.').ToUpperInvariant(), DateTime.Now, null);
 
         string stagedPath = path;
-        try
+        if (File.Exists(path))
         {
-            if (File.Exists(path))
+            try
             {
                 string trashDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -1025,8 +1072,13 @@ public sealed class AppController : IDisposable
                     File.Move(path, stagedPath, overwrite: true);
                 }
             }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Delete", $"Failed staging delete for {path}: {ex.Message}");
+                _toasts.Show("Could not delete file", ex.Message, ToastKind.Warning, durationMs: 3600);
+                return;
+            }
         }
-        catch { }
 
         _pendingDelete = new PendingDeletedFile(path, stagedPath, entry);
         _recent.RemoveAll(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase));
@@ -1112,9 +1164,6 @@ public sealed class AppController : IDisposable
         tb.Freeze();
         return tb;
     }
-
-    private void ShowBalloon(string title, string text) =>
-        _trayIcon?.ShowBalloonTip(1800, title, text, ToolTipIcon.None);
 
     public void Dispose()
     {

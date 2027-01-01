@@ -100,7 +100,6 @@ public sealed unsafe class CaptureFrame
         int dstStride = dst.Stride;
 
         // Precompute horizontal tap indices & Catmull-Rom weights once per column (huge speedup!)
-        int* xIdx = stackalloc int[4];
         int[] xs = new int[targetWidth * 4];
         float[] wx = new float[targetWidth * 4];
         for (int tx = 0; tx < targetWidth; tx++)
@@ -161,7 +160,6 @@ public sealed unsafe class CaptureFrame
             else
                 for (int ty = 0; ty < targetHeight; ty++) ProcessRow(ty);
         }
-        _ = xIdx;
         return dst;
     }
 

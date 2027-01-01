@@ -38,7 +38,8 @@ public partial class AnnotationEditorWindow : Window
     private Rect? _pendingCropRect;
     private System.Windows.Point _measureStart;
     private double _zoom = 1.0;
-    private bool _exportedOrSaved;
+    private int _editVersion;
+    private int _savedEditVersion;
     private OcrExtractionResult? _lastOcr;
 
     public AnnotationEditorWindow(
@@ -75,6 +76,7 @@ public partial class AnnotationEditorWindow : Window
         if (initialAnnotations is { Count: > 0 })
             EditorCanvas.LoadAnnotations(initialAnnotations);
 
+        EditorCanvas.ContentEdited += () => _editVersion++;
         EditorCanvas.StateChanged += () =>
         {
             UpdateUndoRedoButtons();
@@ -94,8 +96,7 @@ public partial class AnnotationEditorWindow : Window
         };
         EditorCanvas.OcrTextClicked += word =>
         {
-            System.Windows.Clipboard.SetText(word);
-            ShowToast($"Copied \"{word}\"");
+            ShowToast(FrameBitmapBridge.TryCopyText(word) ? $"Copied \"{word}\"" : "Clipboard busy — try again");
         };
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1400) };
@@ -135,7 +136,14 @@ public partial class AnnotationEditorWindow : Window
             if (f.Pixels[i] < 255) { hasAlpha = true; break; }
         }
         string alphaTag = hasAlpha ? "RGBA alpha" : "RGB opaque";
-        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {alphaTag}  ·  {_settings.ActiveImageProfile.ShortLabel}";
+        var profile = _settings.ActiveImageProfile;
+        ImageMetaText.Text = $"{f.Width} × {f.Height} px  ·  {alphaTag}  ·  {profile.ShortLabel}";
+        if (ExportInfoText is not null)
+        {
+            ExportInfoText.Text = profile.IsLossless
+                ? $"{profile.Format.ToUpperInvariant()} is lossless (exact pixels). JPEG is lossy (default q={_settings.JpegQuality}). Blackout redactions are permanently flattened into every export including the clipboard."
+                : $"Active format: JPEG q={profile.JpegQuality} (lossy — may soften text edges). PNG/TIFF/BMP are lossless. Blackout redactions are permanently flattened into every export.";
+        }
     }
 
     private void OnDockClick(object sender, RoutedEventArgs e)
@@ -308,8 +316,7 @@ public partial class AnnotationEditorWindow : Window
             };
             copyBtn.Click += (_, _) =>
             {
-                System.Windows.Clipboard.SetText(tb.Text);
-                ShowToast("Copied OCR text");
+                ShowToast(FrameBitmapBridge.TryCopyText(tb.Text) ? "Copied OCR text" : "Clipboard busy — try again");
             };
             InspectorContent.Children.Add(copyBtn);
             AddHint("Click any highlighted word directly on the canvas to copy it.");
@@ -561,17 +568,19 @@ public partial class AnnotationEditorWindow : Window
     {
         StudioMeasureCanvas.ReleaseMouseCapture();
         if (!string.IsNullOrEmpty(StudioMeasureText.Text))
-        {
-            System.Windows.Clipboard.SetText(StudioMeasureText.Text);
-            ShowToast($"Copied {StudioMeasureText.Text}");
-        }
+            ShowToast(FrameBitmapBridge.TryCopyText(StudioMeasureText.Text) ? $"Copied {StudioMeasureText.Text}" : "Clipboard busy — try again");
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
-        FrameBitmapBridge.CopyToClipboard(bmp);
-        _exportedOrSaved = true;
+        if (!FrameBitmapBridge.TryCopyToClipboard(bmp, out string? err))
+        {
+            ShotSenseDialog.Show(this, "Clipboard unavailable", err ?? "Another app is holding the clipboard. Try again.", ShotSenseDialogTone.Warning);
+            return;
+        }
+        _savedEditVersion = _editVersion;
+        UpdateUndoRedoButtons();
         CopyGlyph.Text = (string)FindResource("Glyph.Check");
         CopyBtnLabel.Text = "Copied";
         _confirmIconTimer.Stop();
@@ -583,7 +592,8 @@ public partial class AnnotationEditorWindow : Window
     {
         var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
         _onPinRequested(bmp, $"Pin {bmp.PixelWidth}×{bmp.PixelHeight}");
-        _exportedOrSaved = true;
+        _savedEditVersion = _editVersion;
+        UpdateUndoRedoButtons();
         ShowToast("Pinned above windows");
     }
 
@@ -607,15 +617,24 @@ public partial class AnnotationEditorWindow : Window
         };
         if (dlg.ShowDialog(this) != true) return;
 
-        var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
-        FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName, _settings.JpegQuality);
-        _exportedOrSaved = true;
-        SaveGlyph.Text = (string)FindResource("Glyph.Check");
-        SaveBtnLabel.Text = "Saved";
-        _confirmIconTimer.Stop();
-        _confirmIconTimer.Start();
-        _onSavedToFile?.Invoke(dlg.FileName);
-        ShowToast($"Saved {System.IO.Path.GetFileName(dlg.FileName)}");
+        try
+        {
+            var bmp = EditorCanvas.ExportFlattened(BackdropCheck.IsChecked == true);
+            FrameBitmapBridge.SaveBitmap(bmp, dlg.FileName, _settings.JpegQuality);
+            _savedEditVersion = _editVersion;
+            UpdateUndoRedoButtons();
+            SaveGlyph.Text = (string)FindResource("Glyph.Check");
+            SaveBtnLabel.Text = "Saved";
+            _confirmIconTimer.Stop();
+            _confirmIconTimer.Start();
+            _onSavedToFile?.Invoke(dlg.FileName);
+            ShowToast($"Saved {System.IO.Path.GetFileName(dlg.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            ShotSense.Core.Diagnostics.AppLogger.Error("Studio", $"Save failed for {dlg.FileName}", ex);
+            ShotSenseDialog.Show(this, "Could not save file", ex.Message, ShotSenseDialogTone.Error);
+        }
     }
 
     private void OnUndoClick(object sender, RoutedEventArgs e) => EditorCanvas.Undo();
@@ -627,7 +646,7 @@ public partial class AnnotationEditorWindow : Window
         BtnUndo.IsEnabled = EditorCanvas.CanUndo;
         BtnRedo.IsEnabled = EditorCanvas.CanRedo;
         if (UnsavedDot is not null)
-            UnsavedDot.Visibility = !_exportedOrSaved && EditorCanvas.IsDirty ? Visibility.Visible : Visibility.Collapsed;
+            UnsavedDot.Visibility = (_editVersion != _savedEditVersion) && EditorCanvas.IsDirty ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnCanvasMouseWheel(object sender, MouseWheelEventArgs e)
@@ -663,7 +682,7 @@ public partial class AnnotationEditorWindow : Window
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_exportedOrSaved && EditorCanvas.IsDirty)
+        if (_editVersion != _savedEditVersion && EditorCanvas.IsDirty)
         {
             var choice = ShotSenseDialog.Show(
                 this,
@@ -755,11 +774,36 @@ public partial class AnnotationEditorWindow : Window
     private void OnTitleDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2) OnMaximizeClick(sender, e);
-        else DragMove();
+        else if (e.LeftButton == MouseButtonState.Pressed) DragMove();
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void OnMaximizeClick(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    internal void TestSetDockMode(string mode) => SetDockMode(mode);
+    internal void TestMarkExported()
+    {
+        _savedEditVersion = _editVersion;
+        UpdateUndoRedoButtons();
+    }
+    internal bool TestIsUnsavedDotVisible => UnsavedDot.Visibility == Visibility.Visible;
+    internal bool TestIsDirtyForClose => _editVersion != _savedEditVersion && EditorCanvas.IsDirty;
+    internal void TestTriggerCrop(Rect rect)
+    {
+        _pendingCropRect = rect;
+        System.Windows.Controls.Canvas.SetLeft(PendingCropRectVisual, Math.Floor(rect.X));
+        System.Windows.Controls.Canvas.SetTop(PendingCropRectVisual, Math.Floor(rect.Y));
+        PendingCropRectVisual.Width = Math.Max(1, Math.Ceiling(rect.Right) - Math.Floor(rect.X));
+        PendingCropRectVisual.Height = Math.Max(1, Math.Ceiling(rect.Bottom) - Math.Floor(rect.Y));
+        PendingCropRectVisual.Visibility = Visibility.Visible;
+        CropDimsText.Text = $"{PendingCropRectVisual.Width:0} × {PendingCropRectVisual.Height:0} px";
+        CropConfirmBar.Visibility = Visibility.Visible;
+    }
+    internal void TestCancelCrop() => OnCancelCropClick(this, new RoutedEventArgs());
+    internal void TestConfirmCrop() => OnConfirmCropClick(this, new RoutedEventArgs());
+    internal string TestCropDimsText => CropDimsText.Text;
+    internal bool TestCropBarVisible => CropConfirmBar.Visibility == Visibility.Visible;
+    internal AnnotationCanvasControl TestCanvas => EditorCanvas;
 }

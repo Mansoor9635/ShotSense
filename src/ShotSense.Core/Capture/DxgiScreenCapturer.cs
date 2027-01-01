@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ShotSense.Core.Diagnostics;
 using ShotSense.Core.Native;
 
 namespace ShotSense.Core.Capture;
@@ -36,6 +37,54 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
         TryInitialize(outputIndex);
     }
 
+    public static int FindOutputIndexForPoint(int screenX, int screenY)
+    {
+        try
+        {
+            int* featureLevels = stackalloc int[2] { DxgiNative.D3D_FEATURE_LEVEL_11_0, DxgiNative.D3D_FEATURE_LEVEL_10_0 };
+            if (DxgiNative.D3D11CreateDevice(0, DxgiNative.D3D_DRIVER_TYPE_HARDWARE, 0, DxgiNative.D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels, 2, DxgiNative.D3D11_SDK_VERSION, out nint dev, out _, out nint ctx) < 0)
+                return 0;
+            nint dxgiDev = 0, adapter = 0, factory1 = 0;
+            try
+            {
+                if (DxgiNative.QueryInterface(dev, DxgiNative.IID_IDXGIDevice, out dxgiDev) < 0) return 0;
+                if (DxgiNative.DXGIDevice_GetAdapter(dxgiDev, out adapter) < 0) return 0;
+                if (DxgiNative.DXGIObject_GetParent(adapter, DxgiNative.IID_IDXGIFactory1, out factory1) < 0 || factory1 == 0) return 0;
+
+                int seen = 0;
+                for (uint aIdx = 0; aIdx < 8; aIdx++)
+                {
+                    if (DxgiNative.DXGIFactory1_EnumAdapters1(factory1, aIdx, out nint candAdapter) < 0) break;
+                    try
+                    {
+                        for (uint oIdx = 0; oIdx < 8; oIdx++)
+                        {
+                            if (DxgiNative.DXGIAdapter_EnumOutputs(candAdapter, oIdx, out nint candOut) < 0) break;
+                            try
+                            {
+                                if (DxgiNative.DXGIOutput_GetDesc(candOut, out var desc) >= 0 && desc.DesktopCoordinates.Contains(screenX, screenY))
+                                    return seen;
+                                seen++;
+                            }
+                            finally { DxgiNative.SafeRelease(ref candOut); }
+                        }
+                    }
+                    finally { DxgiNative.SafeRelease(ref candAdapter); }
+                }
+            }
+            finally
+            {
+                DxgiNative.SafeRelease(ref factory1);
+                DxgiNative.SafeRelease(ref adapter);
+                DxgiNative.SafeRelease(ref dxgiDev);
+                DxgiNative.SafeRelease(ref ctx);
+                DxgiNative.SafeRelease(ref dev);
+            }
+        }
+        catch { /* default to primary output 0 */ }
+        return 0;
+    }
+
     public bool TryInitialize(int outputIndex = 0)
     {
         ReleaseResources();
@@ -68,6 +117,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             if (hr < 0)
             {
                 LastError = $"D3D11CreateDevice failed (0x{hr:X8}).";
+                AppLogger.Warn("DXGI", LastError);
                 return false;
             }
 
@@ -75,6 +125,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             if (hr < 0)
             {
                 LastError = $"QueryInterface(IDXGIDevice) failed (0x{hr:X8}).";
+                AppLogger.Warn("DXGI", LastError);
                 ReleaseResources();
                 return false;
             }
@@ -82,11 +133,13 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             nint adapter = 0;
             nint output = 0;
             nint output1 = 0;
+            nint owningAdapter = 0;
             try
             {
                 hr = DxgiNative.DXGIDevice_GetAdapter(dxgiDevice, out adapter);
-                if (hr < 0) { LastError = $"GetAdapter failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                if (hr < 0) { LastError = $"GetAdapter failed (0x{hr:X8})."; AppLogger.Warn("DXGI", LastError); ReleaseResources(); return false; }
 
+                uint foundAdapterIndex = 0;
                 hr = DxgiNative.DXGIObject_GetParent(adapter, DxgiNative.IID_IDXGIFactory1, out nint factory1);
                 if (hr >= 0 && factory1 != 0)
                 {
@@ -100,6 +153,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                         {
                             if (DxgiNative.DXGIFactory1_EnumAdapters1(factory1, aIdx, out nint candidateAdapter) < 0)
                                 break;
+                            bool keepAdapter = false;
                             try
                             {
                                 for (uint oIdx = 0; oIdx < 8; oIdx++)
@@ -109,6 +163,9 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                                     if (seen == targetIdx)
                                     {
                                         output = candidateOutput;
+                                        owningAdapter = candidateAdapter;
+                                        foundAdapterIndex = aIdx;
+                                        keepAdapter = true;
                                         found = true;
                                         break;
                                     }
@@ -118,7 +175,8 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                             }
                             finally
                             {
-                                DxgiNative.SafeRelease(ref candidateAdapter);
+                                if (!keepAdapter)
+                                    DxgiNative.SafeRelease(ref candidateAdapter);
                             }
                         }
                     }
@@ -128,37 +186,64 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                     }
                 }
 
+                // On hybrid GPU laptops, DuplicateOutput MUST be called with a D3D11 device created on the adapter owning the target output.
+                if (foundAdapterIndex > 0 && owningAdapter != 0)
+                {
+                    DxgiNative.SafeRelease(ref _context);
+                    DxgiNative.SafeRelease(ref _device);
+                    hr = DxgiNative.D3D11CreateDevice(
+                        owningAdapter,
+                        DxgiNative.D3D_DRIVER_TYPE_UNKNOWN,
+                        0,
+                        DxgiNative.D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                        featureLevels,
+                        4,
+                        DxgiNative.D3D11_SDK_VERSION,
+                        out _device,
+                        out _,
+                        out _context);
+                    if (hr < 0)
+                    {
+                        LastError = $"D3D11CreateDevice(adapter {foundAdapterIndex}) failed (0x{hr:X8}).";
+                        AppLogger.Warn("DXGI", LastError);
+                        ReleaseResources();
+                        return false;
+                    }
+                }
+
                 if (output == 0)
                 {
                     hr = DxgiNative.DXGIAdapter_EnumOutputs(adapter, (uint)outputIndex, out output);
-                    if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                    if (hr < 0) { LastError = $"EnumOutputs({outputIndex}) failed (0x{hr:X8})."; AppLogger.Warn("DXGI", LastError); ReleaseResources(); return false; }
                 }
 
                 hr = DxgiNative.DXGIOutput_GetDesc(output, out var outDesc);
-                if (hr < 0) { LastError = $"IDXGIOutput.GetDesc failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                if (hr < 0) { LastError = $"IDXGIOutput.GetDesc failed (0x{hr:X8})."; AppLogger.Warn("DXGI", LastError); ReleaseResources(); return false; }
 
                 _outputBounds = outDesc.DesktopCoordinates;
                 _outputWidth = _outputBounds.Width;
                 _outputHeight = _outputBounds.Height;
 
                 hr = DxgiNative.QueryInterface(output, DxgiNative.IID_IDXGIOutput1, out output1);
-                if (hr < 0) { LastError = $"QueryInterface(IDXGIOutput1) failed (0x{hr:X8})."; ReleaseResources(); return false; }
+                if (hr < 0) { LastError = $"QueryInterface(IDXGIOutput1) failed (0x{hr:X8})."; AppLogger.Warn("DXGI", LastError); ReleaseResources(); return false; }
 
                 hr = DxgiNative.DXGIOutput1_DuplicateOutput(output1, _device, out _duplication);
                 if (hr < 0)
                 {
                     LastError = $"DuplicateOutput failed (0x{hr:X8}). Falling back to GDI.";
+                    AppLogger.Warn("DXGI", LastError);
                     ReleaseResources();
                     return false;
                 }
 
+                _stagingFormat = DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM;
                 var texDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
                 {
                     Width = (uint)_outputWidth,
                     Height = (uint)_outputHeight,
                     MipLevels = 1,
                     ArraySize = 1,
-                    Format = DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    Format = _stagingFormat,
                     SampleDesc = new DxgiNative.DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
                     Usage = DxgiNative.D3D11_USAGE_STAGING,
                     BindFlags = 0,
@@ -170,6 +255,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
                 if (hr < 0)
                 {
                     LastError = $"CreateTexture2D (staging) failed (0x{hr:X8}).";
+                    AppLogger.Warn("DXGI", LastError);
                     ReleaseResources();
                     return false;
                 }
@@ -179,6 +265,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             }
             finally
             {
+                DxgiNative.SafeRelease(ref owningAdapter);
                 DxgiNative.SafeRelease(ref output1);
                 DxgiNative.SafeRelease(ref output);
                 DxgiNative.SafeRelease(ref adapter);
@@ -188,6 +275,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
         catch (Exception ex)
         {
             LastError = ex.Message;
+            AppLogger.Warn("DXGI", $"DXGI initialization exception: {ex.Message}");
             ReleaseResources();
             return false;
         }
@@ -267,11 +355,24 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             {
                 DxgiNative.D3D11Texture2D_GetDesc(frameTexture, out var srcDesc);
                 if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
+                {
+                    LastError = $"Desktop dimensions changed ({_outputWidth}x{_outputHeight} -> {srcDesc.Width}x{srcDesc.Height}); reinitializing DXGI.";
+                    AppLogger.Info("DXGI", LastError);
+                    DxgiNative.SafeRelease(ref desktopResource);
+                    if (frameAcquired && _duplication != 0)
+                    {
+                        DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
+                        frameAcquired = false;
+                    }
+                    TryInitialize(_outputIndex);
                     return null;
+                }
 
-                // Recreate staging texture dynamically if desktop format switches between SDR BGRA8 and HDR FP16
+                // Recreate staging texture dynamically if desktop format switches between SDR BGRA8/BGRX8 and HDR FP16
                 if (srcDesc.Format != _stagingFormat &&
-                    (srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM || srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT))
+                    (srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM ||
+                     srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8X8_UNORM ||
+                     srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT))
                 {
                     DxgiNative.SafeRelease(ref _stagingTexture);
                     var stDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
@@ -360,13 +461,14 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
 
         try
         {
+            // Size patch dynamically from system cursor metrics so 150%-200% DPI cursors never clip
+            int patchSize = Math.Clamp(Math.Max(Win32Native.GetSystemMetrics(Win32Native.SM_CXCURSOR), Win32Native.GetSystemMetrics(Win32Native.SM_CYCURSOR)), 64, 256);
             int cx = ci.ptScreenPos.X - iconInfo.xHotspot - originX;
             int cy = ci.ptScreenPos.Y - iconInfo.yHotspot - originY;
-            if (cx < -64 || cy < -64 || cx > target.Width + 64 || cy > target.Height + 64)
+            if (cx < -patchSize || cy < -patchSize || cx > target.Width + patchSize || cy > target.Height + patchSize)
                 return;
 
-            // Render cursor onto a small 64x64 transparent DIB via DrawIconEx and alpha-blend only the hotspot neighborhood
-            const int patchSize = 64;
+            // Render cursor onto a transparent DIB via DrawIconEx and alpha-blend only the hotspot neighborhood
             nint screenDc = Win32Native.GetDC(0);
             nint memDc = Win32Native.CreateCompatibleDC(screenDc);
             var bmi = new Win32Native.BITMAPINFO
@@ -432,6 +534,7 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
 
     private void ReleaseResources()
     {
+        _lastFrame = null;
         DxgiNative.SafeRelease(ref _stagingTexture);
         DxgiNative.SafeRelease(ref _duplication);
         DxgiNative.SafeRelease(ref _context);

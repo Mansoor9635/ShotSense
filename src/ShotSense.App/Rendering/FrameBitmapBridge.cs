@@ -38,38 +38,48 @@ public static class FrameBitmapBridge
 
     public static void SavePng(BitmapSource bitmap, string filePath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var encoder = new PngBitmapEncoder { Interlace = PngInterlaceOption.Off };
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        encoder.Save(fs);
+        SaveAtomic(encoder, filePath);
     }
 
     public static void SaveJpeg(BitmapSource bitmap, string filePath, int quality = 100)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var encoder = new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 50, 100) };
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        encoder.Save(fs);
+        SaveAtomic(encoder, filePath);
     }
 
     public static void SaveBmpLossless(BitmapSource bitmap, string filePath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var encoder = new BmpBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        encoder.Save(fs);
+        SaveAtomic(encoder, filePath);
     }
 
     public static void SaveTiffLossless(BitmapSource bitmap, string filePath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
         var encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        encoder.Save(fs);
+        SaveAtomic(encoder, filePath);
+    }
+
+    private static void SaveAtomic(BitmapEncoder encoder, string filePath)
+    {
+        string full = Path.GetFullPath(filePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        string tmp = full + ".shotsense-tmp";
+        try
+        {
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                encoder.Save(fs);
+            File.Move(tmp, full, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup */ }
+            throw;
+        }
     }
 
     public static void SaveBitmap(BitmapSource bitmap, string filePath, int jpegQuality = 100)
@@ -107,6 +117,47 @@ public static class FrameBitmapBridge
     /// Places both lossless BitmapSource (DIB) and a raw uncompressed-loss PNG stream on the clipboard
     /// so every target app (browsers, Discord, Slack, Figma, Word, Paint) receives maximum native-resolution quality.
     /// </summary>
+    public static bool TryCopyToClipboard(BitmapSource bitmap, out string? error, int retries = 3)
+    {
+        error = null;
+        for (int attempt = 0; attempt < retries; attempt++)
+        {
+            try
+            {
+                CopyToClipboard(bitmap);
+                return true;
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException)
+            {
+                error = ex.Message;
+                if (attempt + 1 < retries)
+                    System.Threading.Thread.Sleep(20 * (attempt + 1));
+            }
+        }
+        ShotSense.Core.Diagnostics.AppLogger.Warn("Clipboard", $"Image copy failed after {retries} attempts: {error}");
+        return false;
+    }
+
+    public static bool TryCopyText(string text, int retries = 3)
+    {
+        if (text is null) return false;
+        for (int attempt = 0; attempt < retries; attempt++)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(text);
+                return true;
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException)
+            {
+                if (attempt + 1 < retries)
+                    System.Threading.Thread.Sleep(20 * (attempt + 1));
+            }
+        }
+        ShotSense.Core.Diagnostics.AppLogger.Warn("Clipboard", "Text copy failed: clipboard locked by another application.");
+        return false;
+    }
+
     public static void CopyToClipboard(BitmapSource bitmap)
     {
         var data = new System.Windows.DataObject();

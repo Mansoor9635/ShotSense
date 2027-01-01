@@ -21,13 +21,13 @@
             <Ellipse x:Name="DotStart" Width="8" Height="8" Fill="{DynamicResource Brush.Accent}" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
             <Ellipse x:Name="DotEnd" Width="8" Height="8" Fill="{DynamicResource Brush.Success}" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
 
-            <Border x:Name="RulerBar" Width="520" Height="74"
+            <Border x:Name="RulerBar" Width="520" Height="76" ClipToBounds="True"
                     Style="{StaticResource GlassSurface}" CornerRadius="14" Cursor="SizeAll"
                     MouseLeftButtonDown="OnRulerBarDown"
                     MouseMove="OnRulerBarMove"
                     MouseLeftButtonUp="OnRulerBarUp">
-                <Grid>
-                    <Canvas x:Name="TicksCanvas" IsHitTestVisible="False" />
+                <Grid ClipToBounds="True">
+                    <Canvas x:Name="TicksCanvas" Margin="10,0,10,0" IsHitTestVisible="False" ClipToBounds="True" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="10,0,0,8">
                         <TextBlock x:Name="RulerReadout" Text="520 px" FontFamily="{StaticResource Font.Mono}"
                                    Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold"

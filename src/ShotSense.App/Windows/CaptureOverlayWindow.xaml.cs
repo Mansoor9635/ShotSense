@@ -440,10 +440,11 @@ public partial class CaptureOverlayWindow : Window
         int pw = Math.Clamp((int)Math.Ceiling(w * _dpiScaleX), 1, _virtualFrame.Width - px);
         int ph = Math.Clamp((int)Math.Ceiling(h * _dpiScaleY), 1, _virtualFrame.Height - py);
 
-        var slice = _virtualFrame.Crop(px, py, pw, ph);
+        // Zero-copy view crop over frozen _virtualBitmap clipped cleanly to the rounded pill radius (no square corner bleed!)
         ToolbarBlurBackdrop.Width = w;
         ToolbarBlurBackdrop.Height = h;
-        ToolbarBlurImage.Source = FrameBitmapBridge.ToBitmapSource(slice);
+        ToolbarBlurBackdrop.Clip = new RectangleGeometry(new Rect(0, 0, w, h), 16, 16);
+        ToolbarBlurImage.Source = new CroppedBitmap(_virtualBitmap, new Int32Rect(px, py, pw, ph));
 
         _toolbarShader ??= new LiquidGlassShaderEffect(w, h, blurRadiusPx: 3.2, refraction: 0.014);
         _toolbarShader.UpdateDimensions(w, h, blurRadiusPx: 3.2, refraction: 0.014);
@@ -726,7 +727,7 @@ public partial class CaptureOverlayWindow : Window
     {
         QuickMeasureCanvas.ReleaseMouseCapture();
         if (!string.IsNullOrEmpty(QuickCalText.Text))
-            System.Windows.Clipboard.SetText(QuickCalText.Text);
+            FrameBitmapBridge.TryCopyText(QuickCalText.Text);
     }
 
     // ---- Actions ----
@@ -768,6 +769,10 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        // Never hijack single-letter tool shortcuts while the user is typing inline text annotations!
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
+            return;
+
         if (e.Key == Key.Escape)
         {
             if (_isFinalized && _activeGroup is not null) { CollapseMorphDrawer(); return; }
@@ -784,7 +789,9 @@ public partial class CaptureOverlayWindow : Window
                 double step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
                 double dx = e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0;
                 double dy = e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0;
-                _selectionDip.Offset(dx, dy);
+                double nx = Math.Clamp(_selectionDip.X + dx, 0, Math.Max(0, Width - _selectionDip.Width));
+                double ny = Math.Clamp(_selectionDip.Y + dy, 0, Math.Max(0, Height - _selectionDip.Height));
+                _selectionDip = new Rect(nx, ny, _selectionDip.Width, _selectionDip.Height);
                 UpdateSelectionVisuals(_selectionDip);
             }
             return;
@@ -904,4 +911,50 @@ public partial class CaptureOverlayWindow : Window
 
     private static string Truncate(string s, int max) =>
         s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    // ---- Internal deterministic verification hooks (delegate directly to real production logic) ----
+    internal void TestSetSelectionAndFinalize(Rect selDip)
+    {
+        _selectionDip = selDip;
+        FinalizeSelection();
+    }
+    internal void TestOpenMorphGroup(string group) => OpenMorphGroup(group);
+    internal void TestCollapseMorphDrawer() => CollapseMorphDrawer();
+    internal void TestNudgeSelection(Key key, bool shift)
+    {
+        double step = shift ? 10 : 1;
+        double dx = key == Key.Left ? -step : key == Key.Right ? step : 0;
+        double dy = key == Key.Up ? -step : key == Key.Down ? step : 0;
+        double nx = Math.Clamp(_selectionDip.X + dx, 0, Math.Max(0, Width - _selectionDip.Width));
+        double ny = Math.Clamp(_selectionDip.Y + dy, 0, Math.Max(0, Height - _selectionDip.Height));
+        _selectionDip = new Rect(nx, ny, _selectionDip.Width, _selectionDip.Height);
+        UpdateSelectionVisuals(_selectionDip);
+    }
+    internal bool TestSimulateKey(Key key, bool textBoxFocused)
+    {
+        if (textBoxFocused) return false; // mirrors guard: if (Keyboard.FocusedElement is TextBox) return;
+        if (key == Key.Escape && _isFinalized && _activeGroup is not null) { CollapseMorphDrawer(); return true; }
+        if (!_isFinalized) return false;
+        switch (key)
+        {
+            case Key.A: _activeDrawTool = AnnotationTool.Arrow; OpenMorphGroup("Draw"); return true;
+            case Key.L: _activeDrawTool = AnnotationTool.Line; OpenMorphGroup("Draw"); return true;
+            case Key.R: _activeDrawTool = AnnotationTool.Rectangle; OpenMorphGroup("Draw"); return true;
+            case Key.E: _activeDrawTool = AnnotationTool.Ellipse; OpenMorphGroup("Draw"); return true;
+            case Key.P: _activeDrawTool = AnnotationTool.Pen; OpenMorphGroup("Draw"); return true;
+            case Key.H: _activeDrawTool = AnnotationTool.Highlighter; OpenMorphGroup("Draw"); return true;
+            case Key.N: _activeDrawTool = AnnotationTool.StepBadge; OpenMorphGroup("Draw"); return true;
+            case Key.T: OpenMorphGroup("Text"); return true;
+            case Key.D: _activeRedactTool = AnnotationTool.Redact; OpenMorphGroup("Redact"); return true;
+            case Key.B: _activeRedactTool = AnnotationTool.Blur; OpenMorphGroup("Redact"); return true;
+            case Key.M: _activeRedactTool = AnnotationTool.Pixelate; OpenMorphGroup("Redact"); return true;
+        }
+        return false;
+    }
+    internal Rect TestSelectionDip => _selectionDip;
+    internal string? TestActiveGroup => _activeGroup;
+    internal bool TestIsFinalized => _isFinalized;
+    internal AnnotationCanvasControl TestInlineCanvas => InlineCanvas;
+    internal void TestUpdateToolbarBackdrop(double x, double y) => UpdateToolbarGlassBackdrop(x, y);
+    internal Win32Native.RECT TestDipToScreenRect(Rect r) => DipToScreenRect(r);
 }

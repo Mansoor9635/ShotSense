@@ -16,6 +16,7 @@ public partial class ScrollCaptureHudWindow : Window
     private readonly Win32Native.RECT _region;
     private readonly AppSettings _settings;
     private readonly ScrollStitcher _stitcher;
+    private readonly object _stitchLock = new();
     private readonly Action<CaptureFrame> _onFinished;
     private readonly DispatcherTimer _sampleTimer;
     private readonly DispatcherTimer _autoScrollTimer;
@@ -81,6 +82,10 @@ public partial class ScrollCaptureHudWindow : Window
             _autoScrollTimer.Stop();
             _borderWindow.Close();
         };
+        KeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Escape) Close();
+        };
     }
 
     private static Window BuildBorderWindow(Win32Native.RECT rect, AppSettings settings)
@@ -131,14 +136,18 @@ public partial class ScrollCaptureHudWindow : Window
             var outcome = await Task.Run(() =>
             {
                 var frame = GdiScreenCapturer.CaptureRegion(_region.Left, _region.Top, _region.Width, _region.Height);
-                var res = _stitcher.TryAppend(frame);
+                ScrollStitchResult res;
                 CaptureFrame? thumb = null;
-                if (res.Appended)
+                lock (_stitchLock)
                 {
-                    var full = _stitcher.BuildResult();
-                    int thumbW = 216;
-                    int thumbH = Math.Max(1, (int)Math.Round(full.Height * (thumbW / (double)full.Width)));
-                    thumb = full.Width > thumbW ? full.Resize(thumbW, Math.Min(thumbH, 2200)) : full;
+                    res = _stitcher.TryAppend(frame);
+                    if (res.Appended)
+                    {
+                        var full = _stitcher.BuildResult();
+                        int thumbW = 216;
+                        int thumbH = Math.Max(1, (int)Math.Round(full.Height * (thumbW / (double)full.Width)));
+                        thumb = full.Width > thumbW ? full.Resize(thumbW, Math.Min(thumbH, 2200)) : full;
+                    }
                 }
                 return (res, thumb);
             });
@@ -182,7 +191,9 @@ public partial class ScrollCaptureHudWindow : Window
     private void UpdatePreview(CaptureFrame thumb)
     {
         PreviewImage.Source = FrameBitmapBridge.ToBitmapSource(thumb);
-        SizeText.Text = $"Height: {_stitcher.Height} px  ·  {_stitcher.FrameCount} frames  ·  {_settings.ActiveScrollProfile.ShortLabel}";
+        string frameWord = _stitcher.FrameCount == 1 ? "frame" : "frames";
+        SizeText.Text = $"{_stitcher.Height} px  ·  {_stitcher.FrameCount} {frameWord}";
+        SizeText.ToolTip = $"Profile: {_settings.ActiveScrollProfile.ShortLabel}";
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e)
@@ -217,12 +228,24 @@ public partial class ScrollCaptureHudWindow : Window
     {
         StopAutoScroll();
         _sampleTimer.Stop();
-        var finalFrame = _stitcher.BuildResult();
+        CaptureFrame finalFrame;
+        lock (_stitchLock)
+        {
+            finalFrame = _stitcher.BuildResult();
+        }
         CaptureRecoveryStore.SaveAsync(finalFrame, $"Scroll {finalFrame.Width}x{finalFrame.Height}");
         Close();
         _onFinished(finalFrame);
     }
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
-    private void OnDrag(object sender, MouseButtonEventArgs e) => DragMove();
+    private void OnDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    internal string TestSizeText => SizeText.Text;
+    internal void TestFinish() => OnFinishClick(this, new RoutedEventArgs());
+    internal void TestRetry() => OnRetryClick(this, new RoutedEventArgs());
+    internal bool TestWarningVisible => WarningBanner.Visibility == Visibility.Visible;
 }

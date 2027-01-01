@@ -112,7 +112,7 @@
                                     <rendering:AnnotationCanvasControl x:Name="EditorCanvas" />
                                     <Rectangle x:Name="PendingCropRectVisual" Visibility="Collapsed" IsHitTestVisible="False"
                                                Stroke="{DynamicResource Brush.Accent}" StrokeThickness="2" StrokeDashArray="5,3"
-                                               Fill="#2614B8A6" />
+                                               Fill="{DynamicResource Brush.AccentTint}" />
                                     <Canvas x:Name="StudioMeasureCanvas" Visibility="Collapsed" Background="Transparent" Cursor="Cross"
                                             MouseLeftButtonDown="OnStudioMeasureDown" MouseMove="OnStudioMeasureMove" MouseLeftButtonUp="OnStudioMeasureUp">
                                         <Line x:Name="StudioMeasureLine" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="2" />

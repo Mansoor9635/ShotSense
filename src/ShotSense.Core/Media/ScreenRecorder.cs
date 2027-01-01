@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ShotSense.Core.Capture;
+using ShotSense.Core.Diagnostics;
 
 namespace ShotSense.Core.Media;
 
@@ -41,6 +42,7 @@ public sealed class ScreenRecorder : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _worker;
     private volatile bool _paused;
+    private volatile bool _disposed;
     private readonly object _stateLock = new();
     private readonly Stopwatch _elapsed = new();
     private int _frameCount;
@@ -140,14 +142,18 @@ public sealed class ScreenRecorder : IDisposable
     {
         lock (_stateLock)
         {
-            _cts?.Cancel();
+            if (_disposed) return;
+            try { _cts?.Cancel(); }
+            catch (ObjectDisposedException) { /* already torn down */ }
             _elapsed.Stop();
         }
     }
 
     private void RunCaptureLoop(CancellationToken ct)
     {
-        using var capturer = _forceGdi ? null : new DxgiScreenCapturer();
+        // Match DXGI output index to recording region center so secondary monitors use GPU Desktop Duplication too!
+        int outputIdx = _forceGdi ? 0 : DxgiScreenCapturer.FindOutputIndexForPoint(_x + _width / 2, _y + _height / 2);
+        using var capturer = _forceGdi ? null : new DxgiScreenCapturer(outputIdx);
         string backend = capturer is null ? "Win32 GDI BitBlt" : capturer.ActiveBackend;
         double frameIntervalMs = 1000.0 / _targetFps;
         var loopWatch = Stopwatch.StartNew();
@@ -156,10 +162,17 @@ public sealed class ScreenRecorder : IDisposable
 
         Mp4Recorder? mp4 = null;
         List<GifEncoder.GifFrame>? gifFrames = null;
+        long gifBytesUsed = 0;
+        const long maxGifBufferBytes = 512L * 1024 * 1024; // Safety ceiling prevents OOM on long 1080p/4K GIF captures
+        bool gifMemoryCapHit = false;
         long lastCaptureMs = 0;
+        bool completedSuccessfully = false;
 
         try
         {
+            if (ct.IsCancellationRequested)
+                return;
+
             if (_format == RecordingFormat.Mp4)
             {
                 mp4 = new Mp4Recorder(
@@ -202,7 +215,7 @@ public sealed class ScreenRecorder : IDisposable
 
                 if (_format == RecordingFormat.Mp4)
                 {
-                    long tsHns = _elapsed.ElapsedTicks * (10_000_000L) / Stopwatch.Frequency;
+                    long tsHns = (long)(_elapsed.Elapsed.TotalSeconds * 10_000_000.0);
                     long durHns = (long)(frameIntervalMs * 10_000);
                     mp4!.WriteFrame(frame, tsHns, durHns);
                 }
@@ -221,8 +234,16 @@ public sealed class ScreenRecorder : IDisposable
                         : Math.Clamp((int)Math.Round((curMs - lastCaptureMs) / 10.0), 2, 50);
                     lastCaptureMs = curMs;
 
-                    if (gifFrames!.Count < _gifProfile.MaxFrames)
+                    if (gifFrames!.Count < _gifProfile.MaxFrames && gifBytesUsed + gifFrame.Pixels.Length <= maxGifBufferBytes)
+                    {
                         gifFrames.Add(new GifEncoder.GifFrame(gifFrame, delayCs));
+                        gifBytesUsed += gifFrame.Pixels.Length;
+                    }
+                    else if (!gifMemoryCapHit)
+                    {
+                        gifMemoryCapHit = true;
+                        AppLogger.Warn("GIF", $"Reached RAM buffer cap ({gifFrames.Count} frames, {gifBytesUsed / (1024 * 1024)} MB); stopping new frame buffering.");
+                    }
                 }
 
                 _frameCount++;
@@ -252,7 +273,10 @@ public sealed class ScreenRecorder : IDisposable
             if (_format == RecordingFormat.Mp4 && mp4 is not null)
             {
                 if (mp4.FramesWritten > 0)
+                {
                     mp4.FinalizeRecording();
+                    completedSuccessfully = true;
+                }
             }
             else if (_format == RecordingFormat.Gif && gifFrames is { Count: > 0 })
             {
@@ -265,6 +289,7 @@ public sealed class ScreenRecorder : IDisposable
                     octreeDepth: _gifProfile.OctreeDepth,
                     pixelTolerance: _gifProfile.PixelTolerance,
                     fullSample: _gifProfile.FullSample);
+                completedSuccessfully = true;
             }
         }
         catch (OperationCanceledException)
@@ -274,17 +299,40 @@ public sealed class ScreenRecorder : IDisposable
         catch (Exception ex)
         {
             _workerError = ex;
+            AppLogger.Error("Recording", $"Capture loop failed for {_format}", ex);
         }
         finally
         {
             mp4?.Dispose();
+            if (!completedSuccessfully && File.Exists(_outputPath))
+            {
+                try { File.Delete(_outputPath); }
+                catch (Exception ex) { AppLogger.Warn("Recording", $"Could not delete partial output {_outputPath}: {ex.Message}"); }
+            }
         }
     }
 
     public void Dispose()
     {
-        Cancel();
-        _cts?.Dispose();
+        Task? worker;
+        CancellationTokenSource? cts;
+        lock (_stateLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _cts?.Cancel(); }
+            catch (ObjectDisposedException) { /* ignore */ }
+            _elapsed.Stop();
+            worker = _worker;
+            cts = _cts;
+            _cts = null;
+        }
+        if (worker is not null && !worker.IsCompleted)
+        {
+            try { worker.Wait(TimeSpan.FromSeconds(2)); }
+            catch { /* worker error captured in _workerError */ }
+        }
+        cts?.Dispose();
         GC.SuppressFinalize(this);
     }
 }

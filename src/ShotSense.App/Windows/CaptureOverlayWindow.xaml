@@ -126,6 +126,7 @@
                 <Border x:Name="FloatingToolbarPill" Style="{StaticResource GlassSurface}" CornerRadius="16" Padding="6,4">
                     <Grid>
                         <Border CornerRadius="12" Background="{DynamicResource Brush.GlassSheen}" IsHitTestVisible="False" />
+                        <StackPanel Orientation="Vertical">
                         <StackPanel x:Name="ToolbarRow" Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Drag Grip -->
                             <Border x:Name="DragGrip" Padding="4,6" Cursor="SizeAll" ToolTip="Drag toolbar"
@@ -181,13 +182,6 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- Inline Morphing Tool Options Drawer (single capsule!) -->
-                            <Border x:Name="MorphOptionsHost" Visibility="Collapsed" Margin="4,0" Padding="6,2"
-                                    CornerRadius="10" Background="{DynamicResource Brush.Surface}"
-                                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1">
-                                <StackPanel x:Name="MorphOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" />
-                            </Border>
-
                             <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Border}" Margin="6,0" />
 
                             <Button x:Name="BtnUndo" Style="{StaticResource ToolbarIconButton}" ToolTip="Undo (Ctrl+Z)" Click="OnUndoClick">
@@ -219,6 +213,15 @@
                             <Button x:Name="BtnCancel" Style="{StaticResource ToolbarIconButton}" ToolTip="Cancel (Esc)" Click="OnCancelClick">
                                 <TextBlock Text="{StaticResource Glyph.Close}" FontFamily="{StaticResource Font.Icons}" FontSize="11" />
                             </Button>
+                        </StackPanel>
+
+                        <!-- Second-row Morphing Tool Options Drawer (never pushes Copy/Save/Pin off-screen!) -->
+                        <Border x:Name="MorphOptionsHost" Visibility="Collapsed" Margin="2,4,2,0" Padding="6,3"
+                                CornerRadius="10" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                                HorizontalAlignment="Left">
+                            <WrapPanel x:Name="MorphOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+                        </Border>
                         </StackPanel>
                     </Grid>
                 </Border>

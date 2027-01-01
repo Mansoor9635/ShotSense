@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ShotSense.Core.Diagnostics;
 using ShotSense.Core.Media;
 
 namespace ShotSense.Core.Settings;
@@ -63,7 +64,7 @@ public sealed class AppSettings
     // Redaction, Annotation & OCR defaults
     public string DefaultBlurMode { get; set; } = "Blackout"; // Blackout (recommended) | Gaussian | Pixelate
     public int DefaultBlurRadius { get; set; } = 16;
-    public string DefaultAnnotationColor { get; set; } = "#14B8A6";
+    public string DefaultAnnotationColor { get; set; } = "#10B981";
     public string PreferredOcrLanguage { get; set; } = "";
 
     public List<string> RecentColors { get; set; } = ["#0F766E", "#14B8A6", "#F43F5E", "#22C55E", "#F59E0B", "#0F172A"];
@@ -143,9 +144,9 @@ public sealed class AppSettings
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Fall back to clean defaults if settings JSON is corrupt
+            AppLogger.Warn("Settings", $"Failed loading settings from {path}; falling back to defaults ({ex.Message}).");
         }
         return new AppSettings();
     }
@@ -195,7 +196,7 @@ public sealed class AppSettings
         CustomPalette.NormalizeAll(ColorPalettePresets.GetPreset(ColorPalettePresets.DefaultPresetId).Dark);
         if (!string.Equals(ColorPalettePreset, ColorPalettePresets.CustomPresetId, StringComparison.OrdinalIgnoreCase))
             ColorPalettePreset = ColorPalettePresets.GetPreset(ColorPalettePreset).Id;
-        DefaultAnnotationColor = ColorPalettePresets.NormalizeHex(DefaultAnnotationColor, "#14B8A6");
+        DefaultAnnotationColor = ColorPalettePresets.NormalizeHex(DefaultAnnotationColor, "#10B981");
         ColorPickerCopyFormat = ColorPickerCopyFormat?.ToUpperInvariant() switch
         {
             "RGB" => "RGB",
@@ -273,7 +274,17 @@ public sealed class AppSettings
     {
         string path = customPath ?? CustomSavePath ?? DefaultPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+        string tmpPath = path + ".tmp";
+        try
+        {
+            File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, JsonOptions));
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore cleanup */ }
+            throw;
+        }
     }
 
     public string GetHotkey(string action) =>

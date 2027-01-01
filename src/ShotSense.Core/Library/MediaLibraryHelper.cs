@@ -156,8 +156,72 @@ public static class MediaLibraryHelper
                     fs.Position += len - 2;
                 }
             }
+
+            // TIFF: little-endian ('II' 42) or big-endian ('MM' 42) IFD tags 256 (Width) & 257 (Height)
+            if (read >= 8 && ((hdr[0] == 'I' && hdr[1] == 'I' && hdr[2] == 42 && hdr[3] == 0) ||
+                              (hdr[0] == 'M' && hdr[1] == 'M' && hdr[2] == 0 && hdr[3] == 42)))
+            {
+                bool le = hdr[0] == 'I';
+                uint ReadU32(ReadOnlySpan<byte> s) => le
+                    ? (uint)(s[0] | (s[1] << 8) | (s[2] << 16) | (s[3] << 24))
+                    : (uint)((s[0] << 24) | (s[1] << 16) | (s[2] << 8) | s[3]);
+                ushort ReadU16(ReadOnlySpan<byte> s) => le
+                    ? (ushort)(s[0] | (s[1] << 8))
+                    : (ushort)((s[0] << 8) | s[1]);
+
+                uint ifdOffset = ReadU32(hdr[4..8]);
+                if (ifdOffset < fs.Length - 2)
+                {
+                    fs.Position = ifdOffset;
+                    Span<byte> cntBuf = stackalloc byte[2];
+                    if (fs.Read(cntBuf) == 2)
+                    {
+                        int count = ReadU16(cntBuf);
+                        int tw = 0, th = 0;
+                        Span<byte> entry = stackalloc byte[12];
+                        for (int i = 0; i < Math.Min(count, 64) && fs.Position <= fs.Length - 12; i++)
+                        {
+                            if (fs.Read(entry) != 12) break;
+                            ushort tag = ReadU16(entry[..2]);
+                            ushort fieldType = ReadU16(entry[2..4]);
+                            uint val = fieldType == 3 ? ReadU16(entry[8..10]) : ReadU32(entry[8..12]);
+                            if (tag == 256) tw = (int)val;
+                            else if (tag == 257) th = (int)val;
+                            if (tw > 0 && th > 0) return (tw, th);
+                        }
+                    }
+                }
+            }
+
+            // WebP: RIFF....WEBP + VP8X / VP8L / VP8 chunk
+            if (read >= 30 && hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F' &&
+                hdr[8] == 'W' && hdr[9] == 'E' && hdr[10] == 'B' && hdr[11] == 'P')
+            {
+                if (hdr[12] == 'V' && hdr[13] == 'P' && hdr[14] == '8' && hdr[15] == 'X')
+                {
+                    int w = 1 + (hdr[24] | (hdr[25] << 8) | (hdr[26] << 16));
+                    int h = 1 + (hdr[27] | (hdr[28] << 8) | (hdr[29] << 16));
+                    return (w > 0 && h > 0) ? (w, h) : null;
+                }
+                if (hdr[12] == 'V' && hdr[13] == 'P' && hdr[14] == '8' && hdr[15] == 'L')
+                {
+                    uint bits = (uint)(hdr[21] | (hdr[22] << 8) | (hdr[23] << 16) | (hdr[24] << 24));
+                    int w = (int)(bits & 0x3FFF) + 1;
+                    int h = (int)((bits >> 14) & 0x3FFF) + 1;
+                    return (w > 0 && h > 0) ? (w, h) : null;
+                }
+                if (hdr[12] == 'V' && hdr[13] == 'P' && hdr[14] == '8' && hdr[15] == ' ')
+                {
+                    int w = (hdr[26] | (hdr[27] << 8)) & 0x3FFF;
+                    int h = (hdr[28] | (hdr[29] << 8)) & 0x3FFF;
+                    return (w > 0 && h > 0) ? (w, h) : null;
+                }
+            }
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Ignore unreadable or malformed image headers during library indexing
+        }
         return null;
     }
 
