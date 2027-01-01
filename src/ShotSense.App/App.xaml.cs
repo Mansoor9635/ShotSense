@@ -330,7 +330,7 @@ public partial class App : System.Windows.Application
                 settings,
                 () => "DXGI Desktop Duplication (D3D11)",
                 _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.4.0", null, null)),
+                () => Task.FromResult(new ShotSense.Core.Updates.UpdateCheckResult(false, "1.4.1", null, null)),
                 (_, _) => Task.CompletedTask,
                 _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { },
                 () => settings.Save());

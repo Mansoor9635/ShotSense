@@ -1433,4 +1433,31 @@ public class OcrAndSettingsTests
         Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(halfOne));
         Assert.Equal(255, CaptureFrame.HalfLinearToSrgbByte(halfHdr));
     }
+
+    [Fact]
+    public void CaptureFrame_IsAllBlack_DetectsTrueOnlyWhenEveryPixelIsBlack()
+    {
+        var black = new CaptureFrame(100, 100);
+        black.EnsureOpaqueAlpha();
+        Assert.True(black.IsAllBlack());
+
+        // Single non-black pixel between strided sample points must still return false
+        black.SetPixel(3, 1, 0, 0, 1, 255);
+        Assert.False(black.IsAllBlack());
+    }
+
+    [Fact]
+    public void CaptureFrame_Uhd4kResize_PreservesNonBlackPixelsAndDimensions()
+    {
+        var hd = new CaptureFrame(1920, 1080);
+        for (int y = 0; y < 1080; y += 2)
+            for (int x = 0; x < 1920; x += 2)
+                hd.SetPixel(x, y, 120, 160, 200, 255);
+        hd.EnsureOpaqueAlpha();
+
+        var uhd = hd.Resize(3840, 2160);
+        Assert.Equal(3840, uhd.Width);
+        Assert.Equal(2160, uhd.Height);
+        Assert.False(uhd.IsAllBlack());
+    }
 }

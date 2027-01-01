@@ -1335,7 +1335,7 @@
                                 <StackPanel>
                                     <Grid Margin="0,0,0,12">
                                         <StackPanel>
-                                            <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.4.0" FontSize="15.5" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="UpdateVersionText" Text="ShotSense v1.4.1" FontSize="15.5" FontWeight="SemiBold" />
                                             <TextBlock x:Name="UpdateStatusText" Text="Updates verify the SHA-256 installer before running." FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -1373,7 +1373,7 @@
             <Grid>
                 <TextBlock x:Name="FooterStatusText" FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}"
                            VerticalAlignment="Center" Text="Ready" />
-                <TextBlock x:Name="FooterVersionText" Text="v1.4.0" FontSize="11"
+                <TextBlock x:Name="FooterVersionText" Text="v1.4.1" FontSize="11"
                            Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             </Grid>
         </Border>

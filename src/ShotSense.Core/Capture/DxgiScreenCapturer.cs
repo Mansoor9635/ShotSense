@@ -11,6 +11,7 @@ namespace ShotSense.Core.Capture;
 /// </summary>
 public sealed unsafe class DxgiScreenCapturer : IDisposable
 {
+    private readonly object _captureLock = new();
     private nint _device;
     private nint _context;
     private nint _duplication;
@@ -23,6 +24,8 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
     private bool _disposed;
     private bool _available;
     private CaptureFrame? _lastFrame;
+    private int _consecutiveBlackFrames;
+    private DateTime _dxgiBackoffUntilUtc = DateTime.MinValue;
 
     public bool IsDxgiActive => _available && _duplication != 0;
     public bool IsHdrOutput => _stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -283,25 +286,52 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
 
     /// <summary>
     /// Captures the full primary/selected output or crops a screen-coordinate region using DXGI Desktop Duplication,
-    /// transparently falling back to GDI BitBlt if DXGI cannot acquire the frame (or region spans multiple monitors).
+    /// transparently falling back to GDI BitBlt if DXGI cannot acquire a valid non-black live frame (or region spans multiple monitors).
+    /// Pass <paramref name="allowCachedTimeoutFrame"/>=true only for continuous recording loops; one-shot screenshots always use false.
     /// </summary>
-    public CaptureFrame CaptureRegion(int screenX, int screenY, int width, int height, bool includeCursor = false, uint timeoutMs = 40)
+    public CaptureFrame CaptureRegion(
+        int screenX,
+        int screenY,
+        int width,
+        int height,
+        bool includeCursor = false,
+        uint timeoutMs = 40,
+        bool allowCachedTimeoutFrame = false)
     {
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width));
 
-        bool withinOutput =
-            IsDxgiActive &&
-            screenX >= _outputBounds.Left &&
-            screenY >= _outputBounds.Top &&
-            screenX + width <= _outputBounds.Right &&
-            screenY + height <= _outputBounds.Bottom;
+        CaptureFrame? full = null;
+        bool needGdiFallback = false;
+        lock (_captureLock)
+        {
+            if (_disposed || DateTime.UtcNow < _dxgiBackoffUntilUtc)
+            {
+                needGdiFallback = true;
+            }
+            else if (!IsDxgiActive)
+            {
+                // Retry initialization once backoff expires (e.g. after sleep/wake or display driver reset)
+                TryInitialize(_outputIndex);
+            }
 
-        if (!withinOutput)
-            return GdiScreenCapturer.CaptureRegion(screenX, screenY, width, height, includeCursor);
+            if (!needGdiFallback)
+            {
+                bool withinOutput =
+                    IsDxgiActive &&
+                    screenX >= _outputBounds.Left &&
+                    screenY >= _outputBounds.Top &&
+                    screenX + width <= _outputBounds.Right &&
+                    screenY + height <= _outputBounds.Bottom;
 
-        var full = AcquireFullOutput(timeoutMs);
-        if (full is null)
+                if (!withinOutput)
+                    needGdiFallback = true;
+                else
+                    full = AcquireFullOutput(timeoutMs, allowCachedTimeoutFrame);
+            }
+        }
+
+        if (needGdiFallback || full is null)
             return GdiScreenCapturer.CaptureRegion(screenX, screenY, width, height, includeCursor);
 
         int relX = screenX - _outputBounds.Left;
@@ -310,144 +340,203 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
             ? full.Clone()
             : full.Crop(relX, relY, width, height);
 
+        // Guard against unrendered/reset/DRM all-black DXGI frames: cross-check with GDI BitBlt before returning.
+        if (full.IsAllBlack())
+        {
+            var gdiCheck = GdiScreenCapturer.CaptureRegion(screenX, screenY, width, height, includeCursor);
+            if (!gdiCheck.IsAllBlack())
+            {
+                lock (_captureLock)
+                {
+                    _lastFrame = null;
+                    _consecutiveBlackFrames++;
+                    AppLogger.Warn("DXGI", $"DXGI returned an all-black frame while GDI saw live content (streak={_consecutiveBlackFrames}); using GDI and resetting duplication.");
+                    if (_consecutiveBlackFrames >= 2)
+                        _dxgiBackoffUntilUtc = DateTime.UtcNow.AddSeconds(5);
+                    TryInitialize(_outputIndex);
+                }
+                return gdiCheck;
+            }
+        }
+        else
+        {
+            _consecutiveBlackFrames = 0;
+        }
+
         if (includeCursor)
             CompositeSystemCursor(result, screenX, screenY);
 
         return result;
     }
 
-    private CaptureFrame? AcquireFullOutput(uint timeoutMs)
+    private CaptureFrame? AcquireFullOutput(uint timeoutMs, bool allowCachedTimeoutFrame)
     {
-        nint desktopResource = 0;
-        bool frameAcquired = false;
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            int hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out _, out desktopResource);
-            if (hr == DxgiNative.DXGI_ERROR_WAIT_TIMEOUT)
-            {
-                // No new desktop damage since previous frame; reuse cached frame cleanly
-                return _lastFrame;
-            }
-
-            if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST ||
-                hr == DxgiNative.DXGI_ERROR_DEVICE_REMOVED ||
-                hr == DxgiNative.DXGI_ERROR_DEVICE_RESET ||
-                hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
-            {
-                LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing output {_outputIndex}.";
-                if (!TryInitialize(_outputIndex)) return null;
-                hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out _, out desktopResource);
-            }
-
-            if (hr < 0 || desktopResource == 0)
-            {
-                LastError = $"AcquireNextFrame failed (0x{hr:X8}).";
-                return null;
-            }
-
-            frameAcquired = true;
-
-            hr = DxgiNative.QueryInterface(desktopResource, DxgiNative.IID_ID3D11Texture2D, out nint frameTexture);
-            if (hr < 0 || frameTexture == 0)
-                return _lastFrame;
-
+            nint desktopResource = 0;
+            bool frameAcquired = false;
             try
             {
-                DxgiNative.D3D11Texture2D_GetDesc(frameTexture, out var srcDesc);
-                if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
+                int hr = DxgiNative.DXGIOutputDupl_AcquireNextFrame(_duplication, timeoutMs, out var frameInfo, out desktopResource);
+                if (hr == DxgiNative.DXGI_ERROR_WAIT_TIMEOUT)
                 {
-                    LastError = $"Desktop dimensions changed ({_outputWidth}x{_outputHeight} -> {srcDesc.Width}x{srcDesc.Height}); reinitializing DXGI.";
-                    AppLogger.Info("DXGI", LastError);
-                    DxgiNative.SafeRelease(ref desktopResource);
-                    if (frameAcquired && _duplication != 0)
-                    {
-                        DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
-                        frameAcquired = false;
-                    }
-                    TryInitialize(_outputIndex);
+                    // Static desktop: only continuous recording may reuse a verified cached frame.
+                    // One-shot screenshots return null so CaptureRegion grabs a fresh live GDI BitBlt frame.
+                    return (allowCachedTimeoutFrame && _lastFrame is not null && !_lastFrame.IsAllBlack())
+                        ? _lastFrame
+                        : null;
+                }
+
+                if (hr == DxgiNative.DXGI_ERROR_ACCESS_LOST ||
+                    hr == DxgiNative.DXGI_ERROR_DEVICE_REMOVED ||
+                    hr == DxgiNative.DXGI_ERROR_DEVICE_RESET ||
+                    hr == DxgiNative.DXGI_ERROR_INVALID_CALL)
+                {
+                    LastError = $"DXGI access lost/device reset (0x{hr:X8}); reinitializing output {_outputIndex}.";
+                    AppLogger.Warn("DXGI", LastError);
+                    if (!TryInitialize(_outputIndex)) return null;
+                    continue;
+                }
+
+                if (hr < 0 || desktopResource == 0)
+                {
+                    LastError = $"AcquireNextFrame failed (0x{hr:X8}).";
                     return null;
                 }
 
-                // Recreate staging texture dynamically if desktop format switches between SDR BGRA8/BGRX8 and HDR FP16
-                if (srcDesc.Format != _stagingFormat &&
-                    (srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM ||
-                     srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8X8_UNORM ||
-                     srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT))
+                frameAcquired = true;
+
+                // Reject empty newly-initialized sessions or cursor-only metadata frames (LastPresentTime == 0),
+                // which contain unrendered all-zero GPU textures that EnsureOpaqueAlpha would turn solid black!
+                if (frameInfo.LastPresentTime == 0 && frameInfo.AccumulatedFrames == 0)
                 {
-                    DxgiNative.SafeRelease(ref _stagingTexture);
-                    var stDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
+                    DxgiNative.SafeRelease(ref desktopResource);
+                    DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
+                    frameAcquired = false;
+                    if (attempt == 0)
+                        continue;
+                    return allowCachedTimeoutFrame ? _lastFrame : null;
+                }
+
+                if (frameInfo.ProtectedContentMaskedOut != 0)
+                    AppLogger.Warn("DXGI", "Protected DRM content was masked out by DXGI; falling back cleanly if frame is black.");
+
+                hr = DxgiNative.QueryInterface(desktopResource, DxgiNative.IID_ID3D11Texture2D, out nint frameTexture);
+                if (hr < 0 || frameTexture == 0)
+                    return allowCachedTimeoutFrame ? _lastFrame : null;
+
+                try
+                {
+                    DxgiNative.D3D11Texture2D_GetDesc(frameTexture, out var srcDesc);
+                    if (srcDesc.Width != (uint)_outputWidth || srcDesc.Height != (uint)_outputHeight)
                     {
-                        Width = (uint)_outputWidth,
-                        Height = (uint)_outputHeight,
-                        MipLevels = 1,
-                        ArraySize = 1,
-                        Format = srcDesc.Format,
-                        SampleDesc = new DxgiNative.DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
-                        Usage = DxgiNative.D3D11_USAGE_STAGING,
-                        BindFlags = 0,
-                        CPUAccessFlags = DxgiNative.D3D11_CPU_ACCESS_READ,
-                        MiscFlags = 0
-                    };
-                    if (DxgiNative.D3D11Device_CreateTexture2D(_device, stDesc, out _stagingTexture) < 0)
+                        LastError = $"Desktop dimensions changed ({_outputWidth}x{_outputHeight} -> {srcDesc.Width}x{srcDesc.Height}); reinitializing DXGI.";
+                        AppLogger.Info("DXGI", LastError);
+                        DxgiNative.SafeRelease(ref desktopResource);
+                        if (frameAcquired && _duplication != 0)
+                        {
+                            DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
+                            frameAcquired = false;
+                        }
+                        TryInitialize(_outputIndex);
                         return null;
-                    _stagingFormat = srcDesc.Format;
+                    }
+
+                    bool supportedFormat =
+                        srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8A8_UNORM ||
+                        srcDesc.Format == DxgiNative.DXGI_FORMAT_B8G8R8X8_UNORM ||
+                        srcDesc.Format == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT;
+
+                    if (!supportedFormat)
+                    {
+                        LastError = $"Unsupported DXGI desktop format {srcDesc.Format}; falling back to GDI BitBlt.";
+                        AppLogger.Warn("DXGI", LastError);
+                        return null;
+                    }
+
+                    // Recreate staging texture dynamically if desktop format switches between SDR BGRA8/BGRX8 and HDR FP16
+                    if (srcDesc.Format != _stagingFormat)
+                    {
+                        DxgiNative.SafeRelease(ref _stagingTexture);
+                        var stDesc = new DxgiNative.D3D11_TEXTURE2D_DESC
+                        {
+                            Width = (uint)_outputWidth,
+                            Height = (uint)_outputHeight,
+                            MipLevels = 1,
+                            ArraySize = 1,
+                            Format = srcDesc.Format,
+                            SampleDesc = new DxgiNative.DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+                            Usage = DxgiNative.D3D11_USAGE_STAGING,
+                            BindFlags = 0,
+                            CPUAccessFlags = DxgiNative.D3D11_CPU_ACCESS_READ,
+                            MiscFlags = 0
+                        };
+                        if (DxgiNative.D3D11Device_CreateTexture2D(_device, stDesc, out _stagingTexture) < 0)
+                            return null;
+                        _stagingFormat = srcDesc.Format;
+                    }
+
+                    DxgiNative.D3D11Context_CopyResource(_context, _stagingTexture, frameTexture);
                 }
-
-                DxgiNative.D3D11Context_CopyResource(_context, _stagingTexture, frameTexture);
-            }
-            finally
-            {
-                DxgiNative.SafeRelease(ref frameTexture);
-            }
-
-            hr = DxgiNative.D3D11Context_Map(_context, _stagingTexture, 0, DxgiNative.D3D11_MAP_READ, 0, out var mapped);
-            if (hr < 0 || mapped.pData == 0)
-                return _lastFrame;
-
-            try
-            {
-                _lastFrame ??= new CaptureFrame(_outputWidth, _outputHeight);
-                byte* srcBase = (byte*)mapped.pData;
-                fixed (byte* dstBase = _lastFrame.Pixels)
+                finally
                 {
-                    if (_stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
-                    {
-                        // Fast LUT-backed IEEE FP16 scRGB linear -> sRGB 8-bit conversion (zero MathF.Pow in hot loop)
-                        for (int y = 0; y < _outputHeight; y++)
-                        {
-                            CaptureFrame.ConvertHdrFp16RowToBgra8(
-                                (ushort*)(srcBase + (long)y * mapped.RowPitch),
-                                dstBase + (long)y * _lastFrame.Stride,
-                                _outputWidth);
-                        }
-                    }
-                    else
-                    {
-                        long rowBytes = (long)_outputWidth * 4;
-                        for (int y = 0; y < _outputHeight; y++)
-                        {
-                            Buffer.MemoryCopy(
-                                srcBase + (long)y * mapped.RowPitch,
-                                dstBase + (long)y * _lastFrame.Stride,
-                                rowBytes,
-                                rowBytes);
-                        }
-                        _lastFrame.EnsureOpaqueAlpha();
-                    }
+                    DxgiNative.SafeRelease(ref frameTexture);
                 }
-                return _lastFrame;
+
+                hr = DxgiNative.D3D11Context_Map(_context, _stagingTexture, 0, DxgiNative.D3D11_MAP_READ, 0, out var mapped);
+                if (hr < 0 || mapped.pData == 0)
+                    return allowCachedTimeoutFrame ? _lastFrame : null;
+
+                try
+                {
+                    var candidate = new CaptureFrame(_outputWidth, _outputHeight);
+                    byte* srcBase = (byte*)mapped.pData;
+                    fixed (byte* dstBase = candidate.Pixels)
+                    {
+                        if (_stagingFormat == DxgiNative.DXGI_FORMAT_R16G16B16A16_FLOAT)
+                        {
+                            for (int y = 0; y < _outputHeight; y++)
+                            {
+                                CaptureFrame.ConvertHdrFp16RowToBgra8(
+                                    (ushort*)(srcBase + (long)y * mapped.RowPitch),
+                                    dstBase + (long)y * candidate.Stride,
+                                    _outputWidth);
+                            }
+                        }
+                        else
+                        {
+                            long rowBytes = (long)_outputWidth * 4;
+                            for (int y = 0; y < _outputHeight; y++)
+                            {
+                                Buffer.MemoryCopy(
+                                    srcBase + (long)y * mapped.RowPitch,
+                                    dstBase + (long)y * candidate.Stride,
+                                    rowBytes,
+                                    rowBytes);
+                            }
+                            candidate.EnsureOpaqueAlpha();
+                        }
+                    }
+
+                    // Never poison _lastFrame with a black/masked/uninitialized frame!
+                    if (frameInfo.ProtectedContentMaskedOut == 0 && !candidate.IsAllBlack())
+                        _lastFrame = candidate;
+
+                    return candidate;
+                }
+                finally
+                {
+                    DxgiNative.D3D11Context_Unmap(_context, _stagingTexture, 0);
+                }
             }
             finally
             {
-                DxgiNative.D3D11Context_Unmap(_context, _stagingTexture, 0);
+                DxgiNative.SafeRelease(ref desktopResource);
+                if (frameAcquired && _duplication != 0)
+                    DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
             }
         }
-        finally
-        {
-            DxgiNative.SafeRelease(ref desktopResource);
-            if (frameAcquired && _duplication != 0)
-                DxgiNative.DXGIOutputDupl_ReleaseFrame(_duplication);
-        }
+        return null;
     }
 
     private static void CompositeSystemCursor(CaptureFrame target, int originX, int originY)
@@ -543,9 +632,12 @@ public sealed unsafe class DxgiScreenCapturer : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        ReleaseResources();
+        lock (_captureLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            ReleaseResources();
+        }
         GC.SuppressFinalize(this);
     }
 }

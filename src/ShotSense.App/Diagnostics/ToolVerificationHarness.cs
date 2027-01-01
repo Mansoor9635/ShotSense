@@ -83,8 +83,24 @@ internal static class ToolVerificationHarness
         var quadrantFrame = MakeQuadrantColorFrame(300, 300);
 
         // ============================================================
-        // SUITE 1: CaptureOverlayWindow
+        // SUITE 1: CaptureOverlayWindow + Live Non-Black Guarantee
         // ============================================================
+        Case("Capture.LiveDxgiAndGdi_NonBlackGuaranteed", () =>
+        {
+            var vb = Win32Native.GetVirtualScreenBounds();
+            var gdi = GdiScreenCapturer.CaptureRegion(vb.Left, vb.Top, vb.Width, vb.Height);
+            Check(!gdi.IsAllBlack(), "Live GDI BitBlt returned all-black desktop!");
+            using var dx = new DxgiScreenCapturer();
+            for (int i = 0; i < 4; i++)
+            {
+                var oneShot = dx.CaptureRegion(vb.Left, vb.Top, vb.Width, vb.Height, timeoutMs: 80, allowCachedTimeoutFrame: false);
+                Check(!oneShot.IsAllBlack(), $"One-shot DXGI capture #{i + 1} returned all-black!");
+            }
+            var recFrame = dx.CaptureRegion(vb.Left, vb.Top, vb.Width, vb.Height, timeoutMs: 40, allowCachedTimeoutFrame: true);
+            Check(!recFrame.IsAllBlack(), "Recording-mode DXGI capture returned all-black!");
+            return $"Live GDI + 4x one-shot + recording DXGI all non-black ({vb.Width}x{vb.Height}, backend={dx.ActiveBackend})";
+        });
+
         Case("CaptureOverlay.Region_All4CornerBounds", () =>
         {
             var vb = new Win32Native.RECT { Left = 0, Top = 0, Right = 640, Bottom = 400 };

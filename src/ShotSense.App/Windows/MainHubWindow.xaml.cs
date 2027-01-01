@@ -364,7 +364,7 @@ public partial class MainHubWindow : Window
 
     private void UpdateHeaderSubtitle()
     {
-        string ver = typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.0";
+        string ver = typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.1";
         FooterVersionText.Text = $"v{ver}";
         GlassStatusHint.Text = $"Current material: {GlassCapabilityService.GetStatusSummary(_settings)}";
 
@@ -1312,7 +1312,7 @@ public partial class MainHubWindow : Window
 
             ChkAutoCheckUpdates.IsChecked = _settings.CheckUpdatesOnStartup;
             UpdateRepoBox.Text = _settings.UpdateRepo;
-            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.0"}";
+            UpdateVersionText.Text = $"ShotSense v{typeof(MainHubWindow).Assembly.GetName().Version?.ToString(3) ?? "1.4.1"}";
 
             OcrLangBox.Items.Clear();
             OcrLangBox.Items.Add(new ComboBoxItem { Content = "Auto", Tag = "" });

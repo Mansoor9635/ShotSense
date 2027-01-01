@@ -210,7 +210,7 @@ public sealed class ScreenRecorder : IDisposable
                 }
 
                 var frame = capturer is not null
-                    ? capturer.CaptureRegion(_x, _y, _width, _height, _includeCursor, timeoutMs: 25)
+                    ? capturer.CaptureRegion(_x, _y, _width, _height, _includeCursor, timeoutMs: 25, allowCachedTimeoutFrame: true)
                     : GdiScreenCapturer.CaptureRegion(_x, _y, _width, _height, _includeCursor);
 
                 if (_format == RecordingFormat.Mp4)

@@ -338,7 +338,7 @@ public sealed class AppController : IDisposable
     }
 
     private string CurrentAppVersion =>
-        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.4.0";
+        typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "1.4.1";
 
     private async Task<UpdateCheckResult> CheckForUpdatesAsync() =>
         await UpdateService.CheckForUpdatesAsync(_settings.UpdateRepo, CurrentAppVersion);
@@ -559,7 +559,10 @@ public sealed class AppController : IDisposable
             if (_settings.CaptureDelaySeconds > 0)
                 await Task.Delay(_settings.CaptureDelaySeconds * 1000);
             else
-                Win32Native.DwmFlush(); // single vsync (~8-16ms) instead of old 140ms sleep!
+            {
+                Win32Native.DwmFlush();
+                Win32Native.DwmFlush(); // 2 vsyncs (~16ms at 120Hz) ensures hidden Hub is fully gone from DWM desktop
+            }
 
             var captured = await Task.Run(() =>
             {
@@ -567,7 +570,11 @@ public sealed class AppController : IDisposable
                 var windows = WindowEnumerator.EnumerateVisibleWindows(hubHwnd == 0 ? null : hubHwnd);
                 bool forceGdi = _settings.ActiveCaptureProfile.ForceGdi;
                 var frame = (!forceGdi && _backendProbe is not null)
-                    ? _backendProbe.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height, includeCursor: false, timeoutMs: _settings.ActiveCaptureProfile.StrictDxgi ? 120u : 80u)
+                    ? _backendProbe.CaptureRegion(
+                        virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height,
+                        includeCursor: false,
+                        timeoutMs: _settings.ActiveCaptureProfile.StrictDxgi ? 120u : 80u,
+                        allowCachedTimeoutFrame: false)
                     : GdiScreenCapturer.CaptureRegion(virtualBounds.Left, virtualBounds.Top, virtualBounds.Width, virtualBounds.Height);
                 return (frame, virtualBounds, windows);
             });

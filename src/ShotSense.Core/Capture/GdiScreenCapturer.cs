@@ -52,7 +52,8 @@ public static unsafe class GdiScreenCapturer
                 throw new InvalidOperationException("CreateDIBSection failed.");
 
             oldObj = Win32Native.SelectObject(memDc, dib);
-            if (!Win32Native.BitBlt(memDc, 0, 0, width, height, screenDc, x, y, Win32Native.SRCCOPY | Win32Native.CAPTUREBLT))
+            bool usedCaptureBlt = Win32Native.BitBlt(memDc, 0, 0, width, height, screenDc, x, y, Win32Native.SRCCOPY | Win32Native.CAPTUREBLT);
+            if (!usedCaptureBlt)
             {
                 // Fallback without CAPTUREBLT in case restricted session rejects layered-window flag
                 if (!Win32Native.BitBlt(memDc, 0, 0, width, height, screenDc, x, y, Win32Native.SRCCOPY))
@@ -67,6 +68,21 @@ public static unsafe class GdiScreenCapturer
             var frame = new CaptureFrame(width, height);
             Marshal.Copy(bits, frame.Pixels, 0, frame.Pixels.Length);
             frame.EnsureOpaqueAlpha();
+
+            // Guard against rare compositor/layered-window blackouts under CAPTUREBLT by retrying plain SRCCOPY.
+            if (usedCaptureBlt && frame.IsAllBlack() &&
+                Win32Native.BitBlt(memDc, 0, 0, width, height, screenDc, x, y, Win32Native.SRCCOPY))
+            {
+                if (includeCursor)
+                    DrawCursorOntoDc(memDc, x, y);
+                Win32Native.GdiFlush();
+                var retry = new CaptureFrame(width, height);
+                Marshal.Copy(bits, retry.Pixels, 0, retry.Pixels.Length);
+                retry.EnsureOpaqueAlpha();
+                if (!retry.IsAllBlack())
+                    return retry;
+            }
+
             return frame;
         }
         finally
